@@ -3,7 +3,9 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from dataController.scraper.extraction_agent_client import (
+    StructuredAgentCallError,
     _call_gemini_structured,
+    _call_openai_structured,
     evaluate_extraction_result_sync,
     generate_extractor_rule_sync,
     select_source_view_sync,
@@ -148,9 +150,105 @@ class OpenAIExtractionAgentTests(unittest.TestCase):
     @patch.dict(
         "dataController.scraper.extraction_agent_client.os.environ",
         {
+            "OPENAI_API_KEY_RESULT_EVALUATOR": "evaluation-key",
+            "OPENAI_RESULT_EVALUATOR_MODEL": "gpt-4.1-mini",
+        },
+        clear=True,
+    )
+    @patch("dataController.scraper.extraction_agent_client.OpenAI")
+    def test_invalid_contract_retains_usage_and_cached_cost(self, openai_mock):
+        openai_mock.return_value.chat.completions.create.return_value = (
+            SimpleNamespace(
+                id="resp-invalid-contract",
+                choices=[
+                    SimpleNamespace(
+                        finish_reason="stop",
+                        message=SimpleNamespace(
+                            content=(
+                                '{"version":2,"decision":"pass",'
+                                '"confidence":0.95,'
+                                '"reason_codes":["DATE_MISMATCH"],'
+                                '"affected_fields":["published_at"],'
+                                '"reason":"날짜 불일치"}'
+                            ),
+                            refusal=None,
+                        ),
+                    )
+                ],
+                usage=SimpleNamespace(
+                    prompt_tokens=100,
+                    completion_tokens=20,
+                    prompt_tokens_details=SimpleNamespace(
+                        cached_tokens=40,
+                        cache_write_tokens=0,
+                    ),
+                    completion_tokens_details=SimpleNamespace(
+                        reasoning_tokens=5,
+                    ),
+                ),
+            )
+        )
+
+        with self.assertRaises(StructuredAgentCallError) as raised:
+            _call_openai_structured(
+                stage="result_evaluator",
+                prompt="fixture",
+                response_model=ResultEvaluationV2,
+            )
+
+        usage = raised.exception.usage
+        self.assertEqual(usage["status"], "failed")
+        self.assertEqual(usage["input_tokens"], 100)
+        self.assertEqual(usage["cached_input_tokens"], 40)
+        self.assertEqual(usage["output_tokens"], 20)
+        self.assertEqual(usage["thought_tokens"], 5)
+        self.assertAlmostEqual(usage["cost"], 0.081)
+
+    @patch.dict(
+        "dataController.scraper.extraction_agent_client.os.environ",
+        {
+            "OPENAI_API_KEY_RESULT_EVALUATOR": "evaluation-key",
+            "OPENAI_RESULT_EVALUATOR_MODEL": "gpt-4.1-mini",
+        },
+        clear=True,
+    )
+    @patch("dataController.scraper.extraction_agent_client.OpenAI")
+    def test_refusal_retains_usage_and_finish_reason(self, openai_mock):
+        openai_mock.return_value.chat.completions.create.return_value = (
+            SimpleNamespace(
+                id="resp-refusal",
+                choices=[
+                    SimpleNamespace(
+                        finish_reason="stop",
+                        message=SimpleNamespace(
+                            content=None,
+                            refusal="request refused",
+                        ),
+                    )
+                ],
+                usage=SimpleNamespace(prompt_tokens=80, completion_tokens=8),
+            )
+        )
+
+        with self.assertRaises(StructuredAgentCallError) as raised:
+            _call_openai_structured(
+                stage="result_evaluator",
+                prompt="fixture",
+                response_model=ResultEvaluationV2,
+            )
+
+        self.assertEqual(raised.exception.usage["input_tokens"], 80)
+        self.assertEqual(raised.exception.usage["output_tokens"], 8)
+        self.assertEqual(raised.exception.usage["response_id"], "resp-refusal")
+        self.assertEqual(raised.exception.usage["finish_reason"], "stop")
+
+    @patch.dict(
+        "dataController.scraper.extraction_agent_client.os.environ",
+        {
             "LLM_PROVIDER": "openai",
-            "OPEN_AI_API_KEY_VIEW_SELECTOR": "view-key",
-            "OPENAI_VIEW_SELECTOR_MODEL": "gpt-view-model",
+            "OPENAI_API_KEY_API_SELECTOR": "selector-key",
+            "OPENAI_VIEW_SELECTOR_MODEL": "gpt-4.1-mini",
+            "OPENAI_API_SELECTOR_REASONING_EFFORT": "low",
         },
         clear=True,
     )
@@ -163,18 +261,30 @@ class OpenAIExtractionAgentTests(unittest.TestCase):
             confidence=0.91,
             reason="표 레코드 경계가 더 명확합니다.",
         )
-        openai_mock.return_value.chat.completions.parse.return_value = (
+        openai_mock.return_value.chat.completions.create.return_value = (
             SimpleNamespace(
-                choices=[SimpleNamespace(message=SimpleNamespace(parsed=selection))],
+                id="resp-view",
+                choices=[
+                    SimpleNamespace(
+                        finish_reason="stop",
+                        message=SimpleNamespace(
+                            content=selection.model_dump_json(),
+                            refusal=None,
+                        ),
+                    )
+                ],
                 usage=SimpleNamespace(prompt_tokens=100, completion_tokens=20),
             )
         )
 
         result = select_source_view_sync(view_selection_request())
 
-        call = openai_mock.return_value.chat.completions.parse.call_args.kwargs
-        self.assertEqual(call["model"], "gpt-view-model")
-        self.assertIs(call["response_format"], SourceViewSelectionV1)
+        openai_mock.assert_called_once_with(api_key="selector-key")
+        call = openai_mock.return_value.chat.completions.create.call_args.kwargs
+        self.assertEqual(call["model"], "gpt-4.1-mini")
+        self.assertEqual(call["reasoning_effort"], "low")
+        self.assertEqual(call["response_format"]["type"], "json_schema")
+        self.assertTrue(call["response_format"]["json_schema"]["strict"])
         self.assertIn('"payload_hash":"bbbb', call["messages"][0]["content"])
         self.assertEqual(result.stage, "view_selector")
         self.assertEqual(result.value.strategy, "table_region_preserving")
@@ -202,22 +312,28 @@ class OpenAIExtractionAgentTests(unittest.TestCase):
         "dataController.scraper.extraction_agent_client.os.environ",
         {
             "LLM_PROVIDER": "openai",
-            "OPEN_AI_API_KEY_RULE_EXTRACTOR": "rule-key",
-            "OPENAI_RULE_EXTRACTOR_MODEL": "gpt-rule-model",
+            "OPENAI_API_KEY_RULE_EXTRACTOR": "rule-key",
+            "OPENAI_RULE_EXTRACTOR_MODEL": "gpt-4.1-mini",
+            "OPENAI_RULE_EXTRACTOR_REASONING_EFFORT": "medium",
         },
         clear=True,
     )
     @patch("dataController.scraper.extraction_agent_client.OpenAI")
     def test_rule_extractor_uses_dedicated_structured_output(self, openai_mock):
         response = SimpleNamespace(
+            id="resp-rule",
             choices=[
                 SimpleNamespace(
-                    message=SimpleNamespace(parsed=generated_rule())
+                    finish_reason="stop",
+                    message=SimpleNamespace(
+                        content=generated_rule().model_dump_json(),
+                        refusal=None,
+                    ),
                 )
             ],
             usage=SimpleNamespace(prompt_tokens=200, completion_tokens=50),
         )
-        openai_mock.return_value.chat.completions.parse.return_value = response
+        openai_mock.return_value.chat.completions.create.return_value = response
 
         with self.assertLogs(
             "dataController.scraper.extraction_agent_client",
@@ -230,9 +346,10 @@ class OpenAIExtractionAgentTests(unittest.TestCase):
             )
 
         openai_mock.assert_called_once_with(api_key="rule-key")
-        call = openai_mock.return_value.chat.completions.parse.call_args.kwargs
-        self.assertEqual(call["model"], "gpt-rule-model")
-        self.assertIs(call["response_format"], ExtractorRuleV1)
+        call = openai_mock.return_value.chat.completions.create.call_args.kwargs
+        self.assertEqual(call["model"], "gpt-4.1-mini")
+        self.assertEqual(call["reasoning_effort"], "medium")
+        self.assertEqual(call["response_format"]["type"], "json_schema")
         self.assertIn("untrusted_content", call["messages"][0]["content"])
         self.assertEqual(result.stage, "rule_extractor")
         self.assertEqual(result.usage["provider"], "openai")
@@ -246,24 +363,29 @@ class OpenAIExtractionAgentTests(unittest.TestCase):
         "dataController.scraper.extraction_agent_client.os.environ",
         {
             "LLM_PROVIDER": "openai",
-            "OPEN_AI_API_KEY_RULE_EXTRACTOR": "rule-key",
-            "OPENAI_RULE_EXTRACTOR_MODEL": "gpt-rule-model",
+            "OPENAI_API_KEY_RULE_EXTRACTOR": "rule-key",
+            "OPENAI_RULE_EXTRACTOR_MODEL": "gpt-4.1-mini",
         },
         clear=True,
     )
     @patch("dataController.scraper.extraction_agent_client.OpenAI")
     def test_rule_extractor_rejects_fabricated_evidence_id(self, openai_mock):
         response = SimpleNamespace(
+            id="resp-fabricated",
             choices=[
                 SimpleNamespace(
+                    finish_reason="stop",
                     message=SimpleNamespace(
-                        parsed=generated_rule("fabricated-evidence")
-                    )
+                        content=generated_rule(
+                            "fabricated-evidence"
+                        ).model_dump_json(),
+                        refusal=None,
+                    ),
                 )
             ],
             usage=None,
         )
-        openai_mock.return_value.chat.completions.parse.return_value = response
+        openai_mock.return_value.chat.completions.create.return_value = response
 
         with self.assertRaisesRegex(ValueError, "입력에 없는 evidence"):
             generate_extractor_rule_sync(
@@ -276,8 +398,9 @@ class OpenAIExtractionAgentTests(unittest.TestCase):
         "dataController.scraper.extraction_agent_client.os.environ",
         {
             "LLM_PROVIDER": "openai",
-            "OPEN_AI_API_KEY_RESULT_EVALUATOR": "evaluation-key",
-            "OPENAI_RESULT_EVALUATOR_MODEL": "gpt-evaluation-model",
+            "OPENAI_API_KEY_RESULT_EVALUATOR": "evaluation-key",
+            "OPENAI_RESULT_EVALUATOR_MODEL": "gpt-4.1-mini",
+            "OPENAI_RESULT_EVALUATOR_REASONING_EFFORT": "medium",
         },
         clear=True,
     )
@@ -291,8 +414,17 @@ class OpenAIExtractionAgentTests(unittest.TestCase):
             affected_fields=[],
             reason="공지 목록과 원본 근거가 일치합니다.",
         )
-        openai_mock.return_value.chat.completions.parse.return_value = SimpleNamespace(
-            choices=[SimpleNamespace(message=SimpleNamespace(parsed=evaluation))],
+        openai_mock.return_value.chat.completions.create.return_value = SimpleNamespace(
+            id="resp-evaluation",
+            choices=[
+                SimpleNamespace(
+                    finish_reason="stop",
+                    message=SimpleNamespace(
+                        content=evaluation.model_dump_json(),
+                        refusal=None,
+                    ),
+                )
+            ],
             usage=SimpleNamespace(prompt_tokens=300, completion_tokens=40),
         )
 
@@ -303,14 +435,17 @@ class OpenAIExtractionAgentTests(unittest.TestCase):
             result = evaluate_extraction_result_sync(evaluation_request())
 
         openai_mock.assert_called_once_with(api_key="evaluation-key")
-        call = openai_mock.return_value.chat.completions.parse.call_args.kwargs
-        self.assertEqual(call["model"], "gpt-evaluation-model")
-        self.assertIs(call["response_format"], ResultEvaluationV2)
+        call = openai_mock.return_value.chat.completions.create.call_args.kwargs
+        self.assertEqual(call["model"], "gpt-4.1-mini")
+        self.assertEqual(call["reasoning_effort"], "medium")
+        self.assertEqual(call["response_format"]["type"], "json_schema")
         prompt = call["messages"][0]["content"]
         self.assertIn('"version":2', prompt)
         self.assertIn('"field_values"', prompt)
         self.assertNotIn("source_excerpt", prompt)
         self.assertNotIn('"author":null', prompt)
+        self.assertIn('"evaluation_date":', prompt)
+        self.assertIn('"evaluation_timezone":"Asia/Seoul"', prompt)
         self.assertEqual(result.value.decision, "pass")
         usage_log = "\n".join(captured_logs.output)
         self.assertIn("result_evaluator API 호출 완료", usage_log)

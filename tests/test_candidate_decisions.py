@@ -3,11 +3,13 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from dataController.selector.candidate_selector import (
+    CandidateSelectionCallError,
     CandidateSelectionResponse,
     _call_gemini_select_candidate,
     _call_llm_select_candidate,
     _call_openai_select_candidate,
     classify_candidate_decision,
+    select_with_llm,
 )
 
 
@@ -39,6 +41,32 @@ class CandidateDecisionTests(unittest.TestCase):
         decision, _ = classify_candidate_decision([candidate(50)])
         self.assertEqual(decision, "reject_or_observe_more")
 
+    def test_exact_single_page_update_is_accepted(self):
+        decision, reason = classify_candidate_decision(
+            [
+                candidate(
+                    30,
+                    is_single_page_update=True,
+                    is_exact_target=True,
+                )
+            ]
+        )
+        self.assertEqual(decision, "accept_rule")
+        self.assertIn("단일 페이지", reason)
+
+    def test_exact_youtube_community_candidate_is_accepted_with_one_post(self):
+        decision, reason = classify_candidate_decision(
+            [
+                candidate(
+                    20,
+                    is_youtube_community=True,
+                    is_exact_target=True,
+                )
+            ]
+        )
+        self.assertEqual(decision, "accept_rule")
+        self.assertIn("YouTube 커뮤니티", reason)
+
     def test_ambiguous_record_candidates_are_deferred(self):
         decision, _ = classify_candidate_decision(
             [
@@ -65,7 +93,7 @@ class OpenAICandidateSelectionTests(unittest.TestCase):
     @patch.dict(
         "dataController.selector.candidate_selector.os.environ",
         {
-            "OPEN_AI_API_KEY_SELECT_API": "test-openai-key",
+            "OPENAI_API_KEY_API_SELECTOR": "test-openai-key",
             "OPENAI_MODEL": "gpt-4.1-mini",
         },
         clear=False,
@@ -74,25 +102,73 @@ class OpenAICandidateSelectionTests(unittest.TestCase):
     def test_uses_direct_openai_gpt_4_1_mini_structured_output(self, openai_mock):
         parsed = CandidateSelectionResponse(index=7, reason="반복 게시물 구조가 확인됨")
         response = SimpleNamespace(
-            choices=[SimpleNamespace(message=SimpleNamespace(parsed=parsed))],
+            id="resp-selector",
+            choices=[
+                SimpleNamespace(
+                    finish_reason="stop",
+                    message=SimpleNamespace(
+                        content=parsed.model_dump_json(),
+                        refusal=None,
+                    ),
+                )
+            ],
             usage=SimpleNamespace(prompt_tokens=100, completion_tokens=20),
         )
         client = openai_mock.return_value
-        client.chat.completions.parse.return_value = response
+        client.chat.completions.create.return_value = response
 
         result = _call_openai_select_candidate([{"api_index": 7}])
 
         openai_mock.assert_called_once_with(api_key="test-openai-key")
-        call_kwargs = client.chat.completions.parse.call_args.kwargs
+        call_kwargs = client.chat.completions.create.call_args.kwargs
         self.assertEqual(call_kwargs["model"], "gpt-4.1-mini")
-        self.assertNotIn("reasoning", call_kwargs)
-        self.assertIs(call_kwargs["response_format"], CandidateSelectionResponse)
+        self.assertNotIn("reasoning_effort", call_kwargs)
+        self.assertEqual(call_kwargs["response_format"]["type"], "json_schema")
         self.assertEqual(result["index"], 7)
         self.assertEqual(result["reason"], "반복 게시물 구조가 확인됨")
         self.assertEqual(result["_usage"]["provider"], "openai")
         self.assertEqual(result["_usage"]["input_tokens"], 100)
         self.assertEqual(result["_usage"]["output_tokens"], 20)
+        self.assertEqual(result["_usage"]["thought_tokens"], 0)
         self.assertAlmostEqual(result["_usage"]["cost"], 0.0972)
+
+    @patch.dict(
+        "dataController.selector.candidate_selector.os.environ",
+        {
+            "OPENAI_API_KEY_API_SELECTOR": "test-openai-key",
+            "OPENAI_MODEL": "gpt-6-luna",
+            "OPENAI_API_SELECTOR_REASONING_EFFORT": "low",
+        },
+        clear=True,
+    )
+    @patch("dataController.selector.candidate_selector.OpenAI")
+    def test_gpt_6_luna_uses_configured_reasoning_effort(self, openai_mock):
+        parsed = CandidateSelectionResponse(index=-1, reason="유효 후보 없음")
+        openai_mock.return_value.chat.completions.create.return_value = SimpleNamespace(
+            id="resp-luna-selector",
+            choices=[
+                SimpleNamespace(
+                    finish_reason="stop",
+                    message=SimpleNamespace(
+                        content=parsed.model_dump_json(),
+                        refusal=None,
+                    ),
+                )
+            ],
+            usage=SimpleNamespace(
+                prompt_tokens=100,
+                completion_tokens=20,
+                completion_tokens_details=SimpleNamespace(reasoning_tokens=12),
+            ),
+        )
+
+        result = _call_openai_select_candidate([])
+
+        call_kwargs = openai_mock.return_value.chat.completions.create.call_args.kwargs
+        self.assertEqual(call_kwargs["reasoning_effort"], "low")
+        self.assertEqual(result["_usage"]["reasoning_effort"], "low")
+        self.assertEqual(result["_usage"]["thought_tokens"], 12)
+        self.assertAlmostEqual(result["_usage"]["cost"], 0.027)
 
     @patch.dict(
         "dataController.selector.candidate_selector.os.environ",
@@ -100,12 +176,12 @@ class OpenAICandidateSelectionTests(unittest.TestCase):
         clear=True,
     )
     def test_requires_openai_api_key(self):
-        with self.assertRaisesRegex(RuntimeError, "OPEN_AI_API_KEY_SELECT_API"):
+        with self.assertRaisesRegex(RuntimeError, "OPENAI_API_KEY_API_SELECTOR"):
             _call_openai_select_candidate([])
 
     @patch.dict(
         "dataController.selector.candidate_selector.os.environ",
-        {"OPEN_AI_API_KEY_SELECT_API": "test-openai-key"},
+        {"OPENAI_API_KEY_API_SELECTOR": "test-openai-key"},
         clear=True,
     )
     def test_requires_openai_model(self):
@@ -115,7 +191,7 @@ class OpenAICandidateSelectionTests(unittest.TestCase):
     @patch.dict(
         "dataController.selector.candidate_selector.os.environ",
         {
-            "OPEN_AI_API_KEY_SELECT_API": "test-openai-key",
+            "OPENAI_API_KEY_API_SELECTOR": "test-openai-key",
             "OPENAI_MODEL": "openai/gpt-4.1-mini",
         },
         clear=False,
@@ -123,14 +199,23 @@ class OpenAICandidateSelectionTests(unittest.TestCase):
     @patch("dataController.selector.candidate_selector.OpenAI")
     def test_strips_legacy_proxy_provider_prefix(self, openai_mock):
         parsed = CandidateSelectionResponse(index=-1, reason="유효 후보 없음")
-        openai_mock.return_value.chat.completions.parse.return_value = SimpleNamespace(
-            choices=[SimpleNamespace(message=SimpleNamespace(parsed=parsed))],
+        openai_mock.return_value.chat.completions.create.return_value = SimpleNamespace(
+            id="resp-prefix",
+            choices=[
+                SimpleNamespace(
+                    finish_reason="stop",
+                    message=SimpleNamespace(
+                        content=parsed.model_dump_json(),
+                        refusal=None,
+                    ),
+                )
+            ],
             usage=None,
         )
 
         _call_openai_select_candidate([])
 
-        call_kwargs = openai_mock.return_value.chat.completions.parse.call_args.kwargs
+        call_kwargs = openai_mock.return_value.chat.completions.create.call_args.kwargs
         self.assertEqual(call_kwargs["model"], "gpt-4.1-mini")
 
 
@@ -248,6 +333,61 @@ class LLMProviderRoutingTests(unittest.TestCase):
     def test_rejects_unknown_provider(self):
         with self.assertRaisesRegex(RuntimeError, "LLM_PROVIDER"):
             _call_llm_select_candidate([])
+
+
+class CandidateFailureTelemetryTests(unittest.IsolatedAsyncioTestCase):
+    @patch.dict(
+        "dataController.selector.candidate_selector.os.environ",
+        {"LLM_PROVIDER": "openai", "OPENAI_MODEL": "gpt-4.1-mini"},
+        clear=True,
+    )
+    @patch("dataController.selector.candidate_selector._call_llm_select_candidate")
+    async def test_no_selection_preserves_successful_call_usage(self, call_mock):
+        call_mock.return_value = {
+            "index": -1,
+            "reason": "유효 후보 없음",
+            "_usage": {
+                "provider": "openai",
+                "model": "gpt-4.1-mini",
+                "input_tokens": 90,
+                "output_tokens": 12,
+                "cost": 0.07452,
+            },
+        }
+        candidate = {"api_index": 7, "score": 10, "features": {}}
+
+        result = await select_with_llm([candidate], "fixture")
+
+        self.assertIsNone(result)
+        self.assertTrue(candidate["_llm_attempted"])
+        self.assertEqual(candidate["_llm_usage"]["input_tokens"], 90)
+
+    @patch.dict(
+        "dataController.selector.candidate_selector.os.environ",
+        {"LLM_PROVIDER": "openai", "OPENAI_MODEL": "gpt-4.1-mini"},
+        clear=True,
+    )
+    @patch("dataController.selector.candidate_selector._call_llm_select_candidate")
+    async def test_fallback_preserves_billable_failed_call_usage(self, call_mock):
+        call_mock.side_effect = CandidateSelectionCallError(
+            "invalid structured response",
+            usage={
+                "provider": "openai",
+                "model": "gpt-4.1-mini",
+                "input_tokens": 100,
+                "output_tokens": 20,
+                "cost": 0.0972,
+                "status": "failed",
+            },
+        )
+        candidate = {"api_index": 7, "score": 10, "features": {}}
+
+        result = await select_with_llm([candidate], "fixture")
+
+        self.assertEqual(result["selection_mode"], "fallback_rule")
+        self.assertTrue(result["_llm_attempted"])
+        self.assertEqual(result["_llm_usage"]["input_tokens"], 100)
+        self.assertEqual(result["_llm_usage"]["status"], "failed")
 
 
 if __name__ == "__main__":
