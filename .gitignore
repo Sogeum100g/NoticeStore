@@ -83,6 +83,8 @@ app.*.map.json
 .env
 .env.*
 !.env.example
+/ops/db/backup.env
+*.dump
 client_secret_*.json
 google-credentials.json
 serviceAccountKey.json

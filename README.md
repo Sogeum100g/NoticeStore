@@ -129,6 +129,7 @@ NoticeStore/
 │   ├── requirements.txt
 │   └── Dockerfile
 ├── nginx/                # 리버스 프록시 설정
+├── ops/db/               # 운영 DB 백업과 격리 복원 검사
 ├── docker-compose.yml
 └── .env                  # 환경 변수 (커밋하지 않음)
 ```
@@ -146,6 +147,8 @@ python -m e2e.run_app_server_e2e                        # 앱 API 코드 → 실
 PR마다 GitHub Actions(`product-tests`)가 두 테스트를 실행합니다. 실행 방법과 검증 범위는 [backend/e2e/README.md](./backend/e2e/README.md), API 경로 기준 목록은 [backend/API_SPEC.md](./backend/API_SPEC.md)를 참고하세요.
 
 `.env`와 `docker-compose.yml`은 저장소 루트에 둡니다. 루트에서 `docker compose up -d --build`를 실행하면 됩니다.
+
+운영 DB는 매일 OCI Object Storage로 백업하고, 매주 격리된 컨테이너에 복원해 점검합니다. 설정과 복구 절차는 [ops/db/README.md](./ops/db/README.md)를 참고하세요. 마이그레이션을 적용하기 전에는 `ops/db/backup.sh --label pre-<이름>`으로 수동 백업합니다.
 
 
 ## 수집 원칙
