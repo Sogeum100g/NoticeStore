@@ -16,71 +16,26 @@ services:
       - TZ=Asia/Seoul  # 💡 추가: OS 레벨의 타임존 강제 지정
     depends_on:
       - db
-      - redis
 
-  # 2. 메시지 브로커
-  redis:
-    image: redis:7-alpine
-    container_name: noticestore_redis
-    restart: always
-    environment:
-      - TZ=Asia/Seoul  # 💡 추가: OS 레벨의 타임존 강제 지정
-    # ports:
-    # - "6379:6379"
-    # ports 설정 삭제: 도커 내부 네트워크를 통해서만 접근 가능하도록 격리
-
-
-  # 3. 크롤링 전용 Celery 워커
-  crawler_worker:
+  # 2. 수집·알림 워커 (PostgreSQL을 작업 대기열로 사용)
+  worker:
     build: ./backend
-    container_name: noticestore_crawler_worker
+    container_name: noticestore-worker
     restart: always
     volumes:
       - ./backend:/app
-    # Playwright 작업의 자원 독점을 막기 위해 동시성과 prefetch를 제한합니다.
-    command: celery -A celery_app worker --loglevel=info --queues=crawl --concurrency=2 --prefetch-multiplier=1
+    # 동시 수집 수, 타임아웃, 정규 수집 일정은 worker.py 상수로 관리합니다.
+    command: python worker.py
+    # 종료 신호 후 진행 중인 수집을 마무리하거나 되돌려 놓을 시간을 줍니다.
+    stop_grace_period: 30s
     environment:
       - TZ=Asia/Seoul
     env_file:
       - .env
     depends_on:
       - db
-      - redis
 
-  # 4. 알림 전용 Celery 워커
-  notification_worker:
-    build: ./backend
-    container_name: noticestore_notification_worker
-    restart: always
-    volumes:
-      - ./backend:/app
-    command: celery -A celery_app worker --loglevel=info --queues=notification --concurrency=2
-    environment:
-      - TZ=Asia/Seoul
-    env_file:
-      - .env
-    depends_on:
-      - db
-      - redis
-
-  # 5. Celery 비트
-  celery_beat:
-    build: ./backend
-    container_name: noticestore_celery_beat
-    restart: always
-    volumes:
-      - ./backend:/app  # 스케줄러 코드도 실시간 동기화
-    # 💡 수정: 스케줄 DB를 /tmp 에 생성하도록 하여 기존 오염된 파일의 영향을 받지 않도록 격리
-    command: celery -A celery_app beat --loglevel=info --schedule=/tmp/celerybeat-schedule
-    environment:
-      - TZ=Asia/Seoul  # 💡 필수 추가 2: OS 타임존 설정
-    env_file:
-      - .env
-    depends_on:
-      - db
-      - redis
-
-  # 6. 데이터베이스
+  # 3. 데이터베이스
   db:
     image: postgres:15
     container_name: noticestore-db
@@ -105,7 +60,7 @@ services:
       - ./backend/database/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
 
 
-  # 7. 리버스 프록시 (새로 추가)
+  # 4. 리버스 프록시
   nginx:
     image: nginx:latest
     container_name: noticestore-nginx

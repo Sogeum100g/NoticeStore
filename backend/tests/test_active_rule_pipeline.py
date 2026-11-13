@@ -4,23 +4,19 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
-from dataController.scraper.active_rule_config import (
+from dataController.scraper.extraction.rules.active_config import (
     ACTIVE_RULE_FORMAT,
     build_active_rule_config,
     execute_active_rule_config,
 )
-from dataController.scraper.deterministic_extractor import (
-    extract_notices_deterministically,
-)
-from dataController.scraper.declarative_rule_executor import execute_extractor_rule
-from dataController.scraper.extraction_agent_client import StructuredAgentResponse
-from dataController.scraper.extraction_agent_contracts import (
-    ExtractorRuleV1,
-    ResultEvaluationV2,
-)
-from dataController.scraper.extraction_agent_orchestrator import RuleActivationResult
-from dataController.scraper.rule_candidate_adapter import build_rule_based_candidate
-from dataController.scraper.scrape_auto import (
+from dataController.scraper.extraction.deterministic import extract_notices_deterministically
+from dataController.scraper.extraction.rules.executor import execute_extractor_rule
+from dataController.scraper.agent.client import StructuredAgentResponse
+from dataController.scraper.extraction.rules.contracts import ExtractorRuleV1
+from dataController.scraper.agent.contracts import ResultEvaluationV2
+from dataController.scraper.agent.orchestrator import RuleActivationResult
+from dataController.scraper.extraction.rules.adapter import build_rule_based_candidate
+from dataController.scraper.pipeline.runner import (
     _agent_run_telemetry,
     _complete_structured_processing,
     _extraction_agent_enabled,
@@ -350,16 +346,16 @@ class ActiveRuleConfigTests(unittest.TestCase):
             ],
         }
         with (
-            patch("dataController.scraper.scrape_auto.save_api") as save_api,
+            patch("dataController.scraper.pipeline.runner.save_api") as save_api,
             patch(
-                "dataController.scraper.scrape_auto.sync_notices_to_db"
+                "dataController.scraper.pipeline.runner.sync_notices_to_db"
             ) as sync_notices,
             patch(
-                "dataController.scraper.scrape_auto.notice_repo."
+                "dataController.scraper.pipeline.runner.notice_repo."
                 "update_site_crawl_state"
             ),
             patch(
-                "dataController.scraper.scrape_auto.notice_repo."
+                "dataController.scraper.pipeline.runner.notice_repo."
                 "finish_crawl_run"
             ) as finish_run,
         ):
@@ -511,12 +507,12 @@ class AgentPipelineTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch.dict(os.environ, {"EXTRACTION_AGENT_ENABLED": "true"}),
             patch(
-                "dataController.scraper.extraction_agent_orchestrator."
+                "dataController.scraper.agent.orchestrator."
                 "generate_extractor_rule",
                 new=AsyncMock(),
             ) as generate,
             patch(
-                "dataController.scraper.extraction_agent_orchestrator."
+                "dataController.scraper.agent.orchestrator."
                 "evaluate_extraction_result",
                 new=AsyncMock(
                     return_value=_evaluation_response(_pass_evaluation())
@@ -572,12 +568,12 @@ class AgentPipelineTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch.dict(os.environ, {"EXTRACTION_AGENT_ENABLED": "true"}),
             patch(
-                "dataController.scraper.extraction_agent_orchestrator."
+                "dataController.scraper.agent.orchestrator."
                 "generate_extractor_rule",
                 new=AsyncMock(),
             ) as generate,
             patch(
-                "dataController.scraper.extraction_agent_orchestrator."
+                "dataController.scraper.agent.orchestrator."
                 "evaluate_extraction_result",
                 new=AsyncMock(
                     return_value=_evaluation_response(_pass_evaluation())
@@ -628,12 +624,12 @@ class AgentPipelineTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch.dict(os.environ, {"EXTRACTION_AGENT_ENABLED": "true"}),
             patch(
-                "dataController.scraper.extraction_agent_orchestrator."
+                "dataController.scraper.agent.orchestrator."
                 "generate_extractor_rule",
                 new=AsyncMock(),
             ),
             patch(
-                "dataController.scraper.extraction_agent_orchestrator."
+                "dataController.scraper.agent.orchestrator."
                 "evaluate_extraction_result",
                 new=evaluator,
             ),
@@ -686,8 +682,8 @@ class AgentPipelineTests(unittest.IsolatedAsyncioTestCase):
                 source = f"https://gall.dcinside.com/{route}/lists/?id={gallery}&exception_mode=recommend"
                 with (
                     patch.dict(os.environ, {"EXTRACTION_AGENT_ENABLED": "true"}),
-                    patch("dataController.scraper.extraction_agent_orchestrator.generate_extractor_rule", new=AsyncMock()) as generate,
-                    patch("dataController.scraper.extraction_agent_orchestrator.evaluate_extraction_result", new=AsyncMock(return_value=_evaluation_response(_pass_evaluation()))) as evaluate,
+                    patch("dataController.scraper.agent.orchestrator.generate_extractor_rule", new=AsyncMock()) as generate,
+                    patch("dataController.scraper.agent.orchestrator.evaluate_extraction_result", new=AsyncMock(return_value=_evaluation_response(_pass_evaluation()))) as evaluate,
                 ):
                     result = await _extract_with_agent_pipeline(raw, content_type="text/html", target_url=target, source_url=source, api=api)
                     self.assertEqual(result.status, "success")
@@ -710,8 +706,8 @@ class AgentPipelineTests(unittest.IsolatedAsyncioTestCase):
         raw = (FIXTURE_DIR / "dcinside_board.html").read_text()
         with (
             patch.dict(os.environ, {"EXTRACTION_AGENT_ENABLED": "true"}),
-            patch("dataController.scraper.extraction_agent_orchestrator.generate_extractor_rule", new=AsyncMock(side_effect=RuntimeError("unavailable"))),
-            patch("dataController.scraper.extraction_agent_orchestrator.evaluate_extraction_result", new=AsyncMock(return_value=_evaluation_response(_fail_evaluation()))),
+            patch("dataController.scraper.agent.orchestrator.generate_extractor_rule", new=AsyncMock(side_effect=RuntimeError("unavailable"))),
+            patch("dataController.scraper.agent.orchestrator.evaluate_extraction_result", new=AsyncMock(return_value=_evaluation_response(_fail_evaluation()))),
         ):
             result = await _extract_with_agent_pipeline(raw, content_type="text/html",
                 target_url="https://m.dcinside.com/board/hair",
@@ -725,8 +721,8 @@ class AgentPipelineTests(unittest.IsolatedAsyncioTestCase):
             "rule": _dcinside_rule_response().value.model_dump(mode="json"), "activation": {"status": "active"}}
         with (
             patch.dict(os.environ, {"EXTRACTION_AGENT_ENABLED": "true", "EXTRACTION_AGENT_ROLLOUT_MODE": "all"}),
-            patch("dataController.scraper.extraction_agent_orchestrator.generate_extractor_rule", new=AsyncMock()) as generate,
-            patch("dataController.scraper.extraction_agent_orchestrator.evaluate_extraction_result", new=AsyncMock(return_value=_evaluation_response(_pass_evaluation()))) as evaluate,
+            patch("dataController.scraper.agent.orchestrator.generate_extractor_rule", new=AsyncMock()) as generate,
+            patch("dataController.scraper.agent.orchestrator.evaluate_extraction_result", new=AsyncMock(return_value=_evaluation_response(_pass_evaluation()))) as evaluate,
         ):
             result = await _extract_with_agent_pipeline((FIXTURE_DIR / "dcinside_board.html").read_text(),
                 content_type="text/html", target_url="https://m.dcinside.com/board/hair",
@@ -797,12 +793,12 @@ class AgentPipelineTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch.dict(os.environ, {"EXTRACTION_AGENT_ENABLED": "true"}),
             patch(
-                "dataController.scraper.extraction_agent_orchestrator."
+                "dataController.scraper.agent.orchestrator."
                 "generate_extractor_rule",
                 new=AsyncMock(),
             ) as generate,
             patch(
-                "dataController.scraper.extraction_agent_orchestrator."
+                "dataController.scraper.agent.orchestrator."
                 "evaluate_extraction_result",
                 new=AsyncMock(return_value=_evaluation_response(_pass_evaluation())),
             ) as evaluate,
@@ -843,12 +839,12 @@ class AgentPipelineTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch.dict(os.environ, {"EXTRACTION_AGENT_ENABLED": "true"}),
             patch(
-                "dataController.scraper.extraction_agent_orchestrator."
+                "dataController.scraper.agent.orchestrator."
                 "generate_extractor_rule",
                 new=AsyncMock(return_value=_dcinside_rule_response()),
             ),
             patch(
-                "dataController.scraper.extraction_agent_orchestrator."
+                "dataController.scraper.agent.orchestrator."
                 "evaluate_extraction_result",
                 new=AsyncMock(return_value=_evaluation_response(_pass_evaluation())),
             ),
@@ -886,12 +882,12 @@ class AgentPipelineTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch.dict(os.environ, env),
             patch(
-                "dataController.scraper.extraction_agent_orchestrator."
+                "dataController.scraper.agent.orchestrator."
                 "generate_extractor_rule",
                 new=AsyncMock(),
             ) as generate,
             patch(
-                "dataController.scraper.extraction_agent_orchestrator."
+                "dataController.scraper.agent.orchestrator."
                 "evaluate_extraction_result",
                 new=AsyncMock(return_value=_evaluation_response(_pass_evaluation())),
             ) as evaluate,
@@ -929,12 +925,12 @@ class AgentPipelineTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch.dict(os.environ, {"EXTRACTION_AGENT_ENABLED": "true"}),
             patch(
-                "dataController.scraper.extraction_agent_orchestrator."
+                "dataController.scraper.agent.orchestrator."
                 "generate_extractor_rule",
                 new=AsyncMock(side_effect=RuntimeError("fixture regeneration failed")),
             ),
             patch(
-                "dataController.scraper.extraction_agent_orchestrator."
+                "dataController.scraper.agent.orchestrator."
                 "evaluate_extraction_result",
                 new=AsyncMock(return_value=_evaluation_response(_fail_evaluation())),
             ) as evaluate,

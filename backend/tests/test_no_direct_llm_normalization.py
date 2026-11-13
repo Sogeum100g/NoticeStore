@@ -2,7 +2,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
-from dataController.scraper import scrape_auto
+from dataController.scraper.pipeline import runner as scrape_auto
 
 
 class NoDirectLlmNoticeGenerationTests(unittest.TestCase):
@@ -39,37 +39,37 @@ class FailedExtractionPipelineTests(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch(
-                "dataController.scraper.scrape_auto.expand_url",
+                "dataController.scraper.pipeline.runner.expand_url",
                 return_value="https://public.example/unrecognized",
             ),
             patch(
-                "dataController.scraper.scrape_auto.is_crawling_allowed",
+                "dataController.scraper.pipeline.runner.is_crawling_allowed",
                 new=AsyncMock(return_value=True),
             ),
             patch(
-                "dataController.scraper.scrape_auto.find_api",
+                "dataController.scraper.pipeline.runner.find_api",
                 new=AsyncMock(return_value=api),
             ),
             patch(
-                "dataController.scraper.scrape_auto.safe_request",
+                "dataController.scraper.pipeline.runner.safe_request",
                 return_value=response,
             ),
             patch(
-                "dataController.scraper.scrape_auto.notice_repo.select_processing_state",
+                "dataController.scraper.pipeline.runner.notice_repo.select_processing_state",
                 return_value={},
             ),
             patch(
-                "dataController.scraper.scrape_auto.notice_repo.create_crawl_run",
+                "dataController.scraper.pipeline.runner.notice_repo.create_crawl_run",
                 return_value=12,
             ),
             patch(
-                "dataController.scraper.scrape_auto.notice_repo.update_api_processing_state",
+                "dataController.scraper.pipeline.runner.notice_repo.update_api_processing_state",
             ) as update_processing,
             patch(
-                "dataController.scraper.scrape_auto.notice_repo.update_site_crawl_state",
+                "dataController.scraper.pipeline.runner.notice_repo.update_site_crawl_state",
             ),
             patch(
-                "dataController.scraper.scrape_auto.notice_repo.finish_crawl_run",
+                "dataController.scraper.pipeline.runner.notice_repo.finish_crawl_run",
             ),
         ):
             result = await scrape_auto.run_full_scrape(

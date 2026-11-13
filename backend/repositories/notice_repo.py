@@ -1993,27 +1993,3 @@ def hide_user_notice(user_id: int, notice_id: int) -> bool:
     finally:
         conn.close()
 
-
-def get_global_crawl_targets() -> List[dict]:
-    """
-    [시스템 전용] 구독자가 1명이라도 있는 모든 사이트를 중복 없이 조회합니다.
-    """
-    conn = get_db_connection()
-    if not conn: return []
-    try:
-        # 💡 psycopg3 컨벤션에 맞춰 row_factory=dict_row 적용
-        with conn.cursor(row_factory=dict_row) as cur:
-            # Celery 태스크가 target.get('url')을 사용하므로 site_url을 url로 별칭 지정
-            query = """
-                SELECT DISTINCT s.site_id, s.site_url AS url
-                FROM sites s
-                JOIN user_subscriptions us ON s.site_id = us.site_id;
-            """
-            cur.execute(query)
-            return cur.fetchall()
-        
-    except Exception as e:
-        print(f"❌ 전역 크롤링 대상 조회 실패: {e}") 
-        return []
-    finally:
-        conn.close()

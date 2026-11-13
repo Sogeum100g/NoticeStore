@@ -1,3 +1,3 @@
-"""NoticeStore scraper packages and compatibility entry points."""
+"""NoticeStore scraper packages."""
 
 __all__ = []

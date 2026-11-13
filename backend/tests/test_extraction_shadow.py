@@ -2,7 +2,7 @@ import json
 import unittest
 from pathlib import Path
 
-from dataController.scraper.extraction_shadow import compare_rule_based_shadow
+from dataController.scraper.agent.shadow import compare_rule_based_shadow
 
 
 FIXTURE_DIR = Path(__file__).parent / "fixtures"
@@ -63,7 +63,7 @@ class ExtractionShadowTests(unittest.TestCase):
     def test_shadow_module_has_no_persistence_dependency(self):
         source = Path(
             __import__(
-                "dataController.scraper.extraction_shadow",
+                "dataController.scraper.agent.shadow",
                 fromlist=["__file__"],
             ).__file__
         ).read_text(encoding="utf-8")

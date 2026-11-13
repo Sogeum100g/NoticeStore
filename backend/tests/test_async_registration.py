@@ -46,8 +46,8 @@ class AsyncSiteRegistrationTests(unittest.IsolatedAsyncioTestCase):
                 return_value=True,
             ) as subscribe,
             patch(
-                "routers.subscription_router.scrape_target_site.delay",
-            ) as enqueue,
+                "routers.subscription_router.request_site_crawl",
+            ) as request_crawl,
             patch(
                 "routers.subscription_router.get_user_site_status",
                 return_value={
@@ -70,10 +70,7 @@ class AsyncSiteRegistrationTests(unittest.IsolatedAsyncioTestCase):
         )
         insert_site.assert_called_once()
         subscribe.assert_called_once_with(9, 42, "학교 공지")
-        enqueue.assert_called_once_with(
-            42,
-            "https://public.example/notices",
-        )
+        request_crawl.assert_called_once_with(42)
 
     async def test_add_existing_active_site_waits_for_fresh_user_snapshot(self):
         request = SiteRequest(
@@ -107,7 +104,7 @@ class AsyncSiteRegistrationTests(unittest.IsolatedAsyncioTestCase):
                 "routers.subscription_router.add_user_subscription",
                 return_value=True,
             ),
-            patch("routers.subscription_router.scrape_target_site.delay"),
+            patch("routers.subscription_router.request_site_crawl"),
             patch(
                 "routers.subscription_router.get_user_site_status",
                 return_value={
@@ -122,7 +119,7 @@ class AsyncSiteRegistrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["crawl_status"], "pending")
         self.assertFalse(result["registration_completed"])
 
-    async def test_pending_site_queue_failure_is_exposed_as_failed_state(self):
+    async def test_pending_site_crawl_request_failure_is_database_error(self):
         request = SiteRequest(
             url="https://public.example/notices",
             alias="학교 공지",
@@ -162,23 +159,17 @@ class AsyncSiteRegistrationTests(unittest.IsolatedAsyncioTestCase):
                 },
             ),
             patch(
-                "routers.subscription_router.scrape_target_site.delay",
-                side_effect=RuntimeError("redis unavailable"),
+                "routers.subscription_router.request_site_crawl",
+                side_effect=RuntimeError("database unavailable"),
             ),
-            patch(
-                "routers.subscription_router.update_site_crawl_state",
-            ) as update_state,
         ):
             with self.assertRaises(HTTPException) as raised:
                 await add_new_site(request=request, user_id=9)
 
-        self.assertEqual(raised.exception.status_code, 503)
-        self.assertEqual(raised.exception.detail, "CRAWL_QUEUE_UNAVAILABLE")
-        # Existing sites are shared by other subscribers; one new
-        # subscription's queue failure must not mark the site itself failed.
-        update_state.assert_not_called()
+        self.assertEqual(raised.exception.status_code, 500)
+        self.assertEqual(raised.exception.detail, "DATABASE_ERROR")
 
-    async def test_active_site_stays_registered_when_refresh_queue_is_down(self):
+    async def test_active_site_stays_registered_when_refresh_request_fails(self):
         request = SiteRequest(
             url="https://public.example/notices",
             alias="학교 공지",
@@ -218,17 +209,13 @@ class AsyncSiteRegistrationTests(unittest.IsolatedAsyncioTestCase):
                 },
             ),
             patch(
-                "routers.subscription_router.scrape_target_site.delay",
-                side_effect=RuntimeError("redis unavailable"),
+                "routers.subscription_router.request_site_crawl",
+                side_effect=RuntimeError("database unavailable"),
             ),
-            patch(
-                "routers.subscription_router.update_site_crawl_state",
-            ) as update_state,
         ):
             result = await add_new_site(request=request, user_id=9)
 
         self.assertEqual(result["message"], "ACTIVE")
-        update_state.assert_not_called()
 
 
 if __name__ == "__main__":

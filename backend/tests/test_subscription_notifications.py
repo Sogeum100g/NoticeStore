@@ -3,7 +3,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from celery_app import process_notification_event
+from services.notify_service import FCMDeliveryError
+from worker import process_notification_event
 from repositories.notification_repo import create_notification_events_with_cursor
 from repositories.notice_repo import persist_verified_extraction
 from routers.subscription_router import change_subscription_notification
@@ -175,13 +176,13 @@ class NotificationDeliveryTaskTests(unittest.TestCase):
             {"delivery_id": 2, "token_id": 12, "fcm_token": "b", "attempt_count": 0},
         ]
         with (
-            patch("celery_app.claim_notification_event", return_value=event),
-            patch("celery_app.get_ready_deliveries", return_value=deliveries),
-            patch("celery_app.send_fcm_notification", return_value=True) as send,
-            patch("celery_app.mark_delivery_sent") as mark_sent,
-            patch("celery_app.finish_notification_event", return_value=False),
+            patch("worker.claim_notification_event", return_value=event),
+            patch("worker.get_ready_deliveries", return_value=deliveries),
+            patch("worker.send_fcm_notification", return_value=True) as send,
+            patch("worker.mark_delivery_sent") as mark_sent,
+            patch("worker.finish_notification_event", return_value=False),
         ):
-            result = process_notification_event.run(501)
+            result = process_notification_event(501)
 
         self.assertEqual(result["status"], "complete")
         self.assertEqual(send.call_count, 2)
@@ -191,6 +192,34 @@ class NotificationDeliveryTaskTests(unittest.TestCase):
             "'학교 공지'에 새 소식 3건이 도착했습니다.",
         )
         self.assertEqual(send.call_args.kwargs["data"]["site_id"], 42)
+
+    def test_failed_delivery_is_left_pending_with_backoff(self):
+        event = {
+            "event_id": 501,
+            "site_id": 42,
+            "alias": "학교 공지",
+            "new_notice_count": 1,
+            "notification_enabled": True,
+            "is_notification_enabled": True,
+        }
+        deliveries = [
+            {"delivery_id": 1, "token_id": 11, "fcm_token": "a", "attempt_count": 1},
+        ]
+        with (
+            patch("worker.claim_notification_event", return_value=event),
+            patch("worker.get_ready_deliveries", return_value=deliveries),
+            patch(
+                "worker.send_fcm_notification",
+                side_effect=FCMDeliveryError("unavailable"),
+            ),
+            patch("worker.mark_delivery_failed") as mark_failed,
+            patch("worker.finish_notification_event", return_value=True),
+        ):
+            result = process_notification_event(501)
+
+        # 재시도는 예외가 아니라 DB 상태로 남고, 다음 폴링이 backoff 이후 다시 보냅니다.
+        self.assertEqual(result["status"], "retrying")
+        mark_failed.assert_called_once_with(1, "unavailable", 120)
 
     def test_global_master_off_cancels_without_sending(self):
         event = {
@@ -202,11 +231,11 @@ class NotificationDeliveryTaskTests(unittest.TestCase):
             "is_notification_enabled": False,
         }
         with (
-            patch("celery_app.claim_notification_event", return_value=event),
-            patch("celery_app.cancel_notification_event") as cancel,
-            patch("celery_app.send_fcm_notification") as send,
+            patch("worker.claim_notification_event", return_value=event),
+            patch("worker.cancel_notification_event") as cancel,
+            patch("worker.send_fcm_notification") as send,
         ):
-            result = process_notification_event.run(501)
+            result = process_notification_event(501)
 
         self.assertEqual(result["status"], "cancelled")
         cancel.assert_called_once_with(501)

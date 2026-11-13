@@ -4,18 +4,20 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from dataController.scraper.extraction_agent_contracts import (
+from dataController.scraper.extraction.rules.contracts import (
     ExtractorRuleV1,
     HtmlFieldRule,
+    extractor_rule_json_schema,
+)
+from dataController.scraper.agent.contracts import (
     ResultEvaluationV1,
     ResultEvaluationV2,
     SourceViewCandidateV1,
     SourceViewSelectionRequestV1,
     SourceViewSelectionV1,
-    extractor_rule_json_schema,
     result_evaluation_json_schema,
 )
-from dataController.scraper.declarative_rule_executor import (
+from dataController.scraper.extraction.rules.executor import (
     execute_extractor_rule,
 )
 

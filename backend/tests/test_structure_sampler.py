@@ -3,8 +3,8 @@ import unittest
 from pathlib import Path
 from typing import get_args
 
-from dataController.scraper.extraction_agent_contracts import SourceViewStrategy
-from dataController.scraper.structure_sampler import (
+from dataController.scraper.agent.contracts import SourceViewStrategy
+from dataController.scraper.views.structure_sampler import (
     SOURCE_VIEW_STRATEGIES,
     sample_html_structure,
     sample_json_structure,

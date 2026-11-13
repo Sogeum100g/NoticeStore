@@ -1,9 +1,7 @@
 import unittest
 
-from dataController.scraper.deterministic_extractor import (
-    extract_notices_deterministically,
-)
-from dataController.scraper.notice_url_normalizer import (
+from dataController.scraper.extraction.deterministic import extract_notices_deterministically
+from dataController.scraper.navigation.url_normalizer import (
     canonicalize_notice_detail_url,
 )
 

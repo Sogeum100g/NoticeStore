@@ -1,17 +1,20 @@
 import unittest
 from pathlib import Path
 
-from dataController.scraper.source_evidence_profiler import (
+from dataController.scraper.views.evidence_profiler import (
     diagnose_source_view,
     profile_html_source,
     profile_json_source,
     validate_source_view,
 )
-from dataController.scraper.source_view_contracts import (
+from dataController.scraper.views.contracts import (
     SourceEvidenceProfile,
     SourceViewState,
 )
-from dataController.scraper.structure_sampler import StructureSample, sample_source_structure
+from dataController.scraper.views.structure_sampler import (
+    StructureSample,
+    sample_source_structure,
+)
 
 
 class SourceEvidenceProfilerTests(unittest.TestCase):

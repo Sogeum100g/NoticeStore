@@ -11,7 +11,6 @@ from repositories.notice_repo import (
     delete_user_subscription, 
     update_user_view_time,
     update_subscription_notification,
-    update_site_crawl_state,
     insert_site,
     record_site_submission,
     select_site_id,
@@ -23,7 +22,7 @@ from repositories.user_repo import (
 from schemas import SiteRequest, SiteResponse, SubscriptionNotificationRequest
 from dependencies import get_current_user_id
 
-from celery_app import scrape_target_site
+from repositories.crawl_schedule_repo import request_site_crawl
 from dataController.security.url_safety import UnsafeUrlError, validate_public_url
 from services.site_error_service import (
     get_public_site_error_code,
@@ -61,7 +60,6 @@ async def add_new_site(
 
     canonical_url = validated.url
     site_id = select_site_id(canonical_url)
-    site_was_registered = bool(site_id)
     if not site_id:
         from datetime import datetime, timezone
 
@@ -84,7 +82,7 @@ async def add_new_site(
         validation_status="valid",
     )
 
-    # 3. 구독은 즉시 저장하고, 실제 분석/크롤링은 Celery에 위임합니다.
+    # 3. 구독은 즉시 저장하고, 실제 분석/크롤링은 워커에 위임합니다.
     try:
         subscription_saved = add_user_subscription(user_id, site_id, request.alias)
         if not subscription_saved:
@@ -99,11 +97,13 @@ async def add_new_site(
     crawl_status = site.get("crawl_status", "pending")
     registration_completed = bool(site.get("registration_completed"))
 
+    # 구독 저장 뒤에 수집을 요청해야 이번 수집이 새 구독의 등록 스냅샷을 만듭니다.
+    # 새 사이트는 생성 시점부터 수집 대상이므로 이 요청은 기존 사이트를 앞당기는 용도입니다.
     try:
-        scrape_target_site.delay(site_id, canonical_url)
+        request_site_crawl(site_id)
     except Exception as exc:
         # 이미 완료된 동일 사용자 구독을 다시 제출한 경우에는 등록 자체가
-        # 완료된 상태이므로 새로고침 큐 실패를 등록 실패로 바꾸지 않습니다.
+        # 완료된 상태이므로 새로고침 요청 실패를 등록 실패로 바꾸지 않습니다.
         if registration_completed:
             return {
                 "status": "success",
@@ -112,16 +112,10 @@ async def add_new_site(
                 "crawl_status": crawl_status,
                 "registration_completed": True,
             }
-        if not site_was_registered:
-            update_site_crawl_state(
-                site_id,
-                crawl_status="failed",
-                validation_error_code="CRAWL_QUEUE_UNAVAILABLE",
-                validation_error="크롤링 작업을 대기열에 등록하지 못했습니다.",
-            )
+        logger.exception("수집 요청 저장 실패: site_id=%s", site_id)
         raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="CRAWL_QUEUE_UNAVAILABLE",
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="DATABASE_ERROR",
         ) from exc
 
     # 기존 Flutter 호환을 위해 status=success를 유지합니다. 새 구독은 기존
