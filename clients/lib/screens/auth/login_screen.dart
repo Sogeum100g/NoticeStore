@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/notice_provider.dart';
-import '../../services/preferences_service.dart';
+import '../../services/preferences_service.dart'; // 💡 추가: 저장된 추천인 코드를 가져오기 위해 임포트
 
 class LoginScreen extends StatelessWidget {
   const LoginScreen({super.key});
@@ -20,6 +20,7 @@ class LoginScreen extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              // 1. 앱 로고 및 환영 메시지
               Image.asset(
                 'assets/images/pigeon_cutout.png',
                 width: 80,
@@ -36,6 +37,7 @@ class LoginScreen extends StatelessWidget {
               ),
               const SizedBox(height: 24),
 
+              // 2. 구글 소셜 로그인 버튼
               SizedBox(
                 height: 48,
                 child: OutlinedButton(
@@ -78,6 +80,7 @@ class LoginScreen extends StatelessWidget {
                 ),
               ),
 
+              // 3. 로딩 인디케이터
               if (authProvider.isLoading)
                 const Padding(
                   padding: EdgeInsets.only(top: 20),
@@ -90,7 +93,7 @@ class LoginScreen extends StatelessWidget {
     );
   }
 
-  /// 로그인 처리 로직
+  /// 🔐 로그인 처리 로직
   Future<void> _handleLogin(BuildContext context, String provider) async {
     bool success = false;
     final messenger = ScaffoldMessenger.of(context);
@@ -100,10 +103,13 @@ class LoginScreen extends StatelessWidget {
       final noticeProv = context.read<NoticeProvider>();
       final settingsProv = context.read<SettingsProvider>();
 
+      // 1. 딥링크를 통해 임시 저장해둔 추천인 코드를 불러옵니다.
       String? inviteCode = await PreferencesService.getReferrerCode();
 
+      // 2. AuthProvider의 로그인 함수 호출 시 추천인 코드를 함께 넘깁니다.
       success = await authProv.signInWithGoogle(noticeProv, settingsProv, referrerCode: inviteCode);
 
+      // 3. 로그인이 성공적으로 완료되면 중복 사용을 막기 위해 코드를 지워줍니다.
       if (success) {
         await PreferencesService.clearReferrerCode();
       }
