@@ -114,17 +114,34 @@ flowchart LR
 
 ```text
 NoticeStore/
-├── clients/          # Flutter 클라이언트
-├── dataController/   # 원본 탐색, 보안 정책, 추출 파이프라인
-├── routers/          # FastAPI v1 엔드포인트
-├── repositories/     # PostgreSQL 접근 계층
-├── services/         # 알림·스케줄 관련 서비스
-├── migrations/       # 운영 DB 변경 스크립트
-├── tests/            # 백엔드 단위·회귀 테스트
-├── celery_app.py     # 수집·알림 태스크와 스케줄
-├── main.py           # FastAPI 애플리케이션 진입점
-└── docker-compose.yml
+├── clients/              # Flutter 클라이언트
+├── backend/              # FastAPI·Celery 백엔드 (Docker 빌드 컨텍스트)
+│   ├── dataController/   # 원본 탐색, 보안 정책, 추출 파이프라인
+│   ├── routers/          # FastAPI v1 엔드포인트
+│   ├── repositories/     # PostgreSQL 접근 계층
+│   ├── services/         # 알림·스케줄 관련 서비스
+│   ├── database/         # DB 초기 스키마 (init.sql)
+│   ├── migrations/       # 운영 DB 변경 스크립트
+│   ├── scripts/          # 운영·검증용 스크립트
+│   ├── tests/            # 백엔드 단위·회귀 테스트
+│   ├── celery_app.py     # 수집·알림 태스크와 스케줄
+│   ├── main.py           # FastAPI 애플리케이션 진입점
+│   ├── requirements.txt
+│   └── Dockerfile
+├── nginx/                # 리버스 프록시 설정
+├── docker-compose.yml
+└── .env                  # 환경 변수 (커밋하지 않음)
 ```
+
+백엔드 명령은 `backend/`에서 실행합니다.
+
+```bash
+cd backend
+python run.py                                           # 로컬 API 서버
+python -m unittest discover -s tests -t tests           # 백엔드 테스트
+```
+
+`.env`와 `docker-compose.yml`은 저장소 루트에 둡니다. 루트에서 `docker compose up -d --build`를 실행하면 됩니다.
 
 
 ## 수집 원칙
