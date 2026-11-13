@@ -376,23 +376,49 @@ def select_last_hash(url: str) -> Optional[str]:
         conn.close()
 
 
-def select_processing_state(url: str) -> Dict[str, Any]:
+def select_processing_state(
+    url: str,
+    *,
+    site_id: Optional[int] = None,
+) -> Dict[str, Any]:
     """Return the split observation/processing cache state for one API."""
     conn = get_db_connection()
     if not conn:
         return {}
     try:
         with conn.cursor(row_factory=dict_row) as cur:
-            cur.execute(
-                """
+            if site_id is None:
+                cur.execute(
+                    """
                 SELECT api_id, last_hash, last_observed_hash,
                        last_processed_hash, processing_status,
                        retry_count, next_retry_at, last_error
                 FROM api
-                WHERE api_url = %s;
-                """,
-                (url,),
-            )
+                WHERE api_url = %s
+                ORDER BY api_id
+                LIMIT 1;
+                    """,
+                    (url,),
+                )
+            else:
+                cur.execute(
+                    """
+                SELECT a.api_id, a.last_hash, a.last_observed_hash,
+                       a.last_processed_hash, a.processing_status,
+                       a.retry_count, a.next_retry_at, a.last_error,
+                       EXISTS (
+                           SELECT 1
+                           FROM user_subscriptions us
+                           WHERE us.site_id = %s
+                             AND us.registration_completed_at IS NULL
+                       ) AS has_pending_subscriptions
+                FROM (SELECT 1) seed
+                LEFT JOIN api a
+                  ON a.site_id = %s AND a.api_url = %s
+                LIMIT 1;
+                    """,
+                    (site_id, site_id, url),
+                )
             return cur.fetchone() or {}
     finally:
         conn.close()
@@ -401,6 +427,7 @@ def select_processing_state(url: str) -> Dict[str, Any]:
 def update_api_processing_state(
     api_url: str,
     *,
+    site_id: Optional[int] = None,
     observed_hash: str,
     status: str,
     processed_hash: Optional[str] = None,
@@ -425,9 +452,10 @@ def update_api_processing_state(
                         ),
                         last_error = %s,
                         scraped_at = NOW()
-                    WHERE api_url = %s;
+                    WHERE api_url = %s
+                      AND (%s::integer IS NULL OR site_id = %s);
                     """,
-                    (observed_hash, error, api_url),
+                    (observed_hash, error, api_url, site_id, site_id),
                 )
             else:
                 cur.execute(
@@ -440,13 +468,16 @@ def update_api_processing_state(
                         next_retry_at = NULL,
                         last_error = NULL,
                         scraped_at = NOW()
-                    WHERE api_url = %s;
+                    WHERE api_url = %s
+                      AND (%s::integer IS NULL OR site_id = %s);
                     """,
                     (
                         observed_hash,
                         processed_hash or observed_hash,
                         status,
                         api_url,
+                        site_id,
+                        site_id,
                     ),
                 )
             conn.commit()
@@ -460,6 +491,7 @@ def update_api_processing_state(
 def update_api_extractor(
     api_url: str,
     *,
+    site_id: Optional[int] = None,
     extractor_config: Dict[str, Any],
     schema_hash: Optional[str],
     confidence: Optional[float],
@@ -475,13 +507,16 @@ def update_api_extractor(
                 SET extractor_config = %s,
                     schema_hash = %s,
                     extractor_confidence = %s
-                WHERE api_url = %s;
+                WHERE api_url = %s
+                  AND (%s::integer IS NULL OR site_id = %s);
                 """,
                 (
                     Jsonb(extractor_config),
                     schema_hash,
                     confidence,
                     api_url,
+                    site_id,
+                    site_id,
                 ),
             )
             conn.commit()
@@ -557,6 +592,36 @@ def _activate_site_after_successful_sync_with_cursor(cur, site_id: int) -> None:
     )
     if cur.rowcount != 1:
         raise RuntimeError(f"활성화할 사이트를 찾지 못했습니다: {site_id}")
+
+
+def grant_notice_visibility_with_cursor(
+    cur,
+    *,
+    site_id: int,
+    current_notice_ids: List[int],
+) -> None:
+    """Publish a crawl result to each subscription without leaking history.
+
+    Every subscription retains earlier visibility and gains records present in
+    the current source snapshot. Thus a new subscriber receives only the
+    registration-time snapshot, while established subscribers accumulate later
+    snapshots without receiving the site's pre-subscription DB history.
+    """
+    current_ids = list(dict.fromkeys(current_notice_ids))
+    if current_ids:
+        cur.execute(
+            """
+            INSERT INTO subscription_visible_notices (
+                subscription_id, notice_id
+            )
+            SELECT us.subscription_id, ids.notice_id
+            FROM user_subscriptions us
+            CROSS JOIN unnest(%s::integer[]) AS ids(notice_id)
+            WHERE us.site_id = %s
+            ON CONFLICT (subscription_id, notice_id) DO NOTHING;
+            """,
+            (current_ids, site_id),
+        )
 
 
 def activate_site_after_successful_sync(site_id: int) -> None:
@@ -1010,7 +1075,11 @@ def get_user_specific_sites(user_id: int) -> List[tuple]:
                     CASE
                         WHEN us.registration_completed_at IS NULL THEN false
                         WHEN EXISTS (
-                            SELECT 1 FROM notices n 
+                            SELECT 1
+                            FROM notices n
+                            JOIN subscription_visible_notices svn
+                              ON svn.notice_id = n.notice_id
+                             AND svn.subscription_id = us.subscription_id
                             WHERE n.site_id = s.site_id 
                             AND n.is_active = true
                             AND n.created_at > us.last_viewed_at
@@ -1084,12 +1153,7 @@ def add_user_subscription(user_id: int, site_id: int, alias: str) -> bool:
                     user_id, site_id, alias, last_synced_at,
                     registration_completed_at
                 )
-                SELECT %s, s.site_id, %s, CURRENT_TIMESTAMP,
-                       CASE
-                           WHEN COALESCE(s.crawl_status, 'active') = 'active'
-                           THEN CURRENT_TIMESTAMP
-                           ELSE NULL
-                       END
+                SELECT %s, s.site_id, %s, CURRENT_TIMESTAMP, NULL
                 FROM sites s
                 WHERE s.site_id = %s
                 ON CONFLICT (user_id, site_id) 
@@ -1645,6 +1709,11 @@ def persist_verified_extraction(
                 crawl_run_id=crawl_run_id,
                 new_notice_ids=new_notice_ids,
             )
+            grant_notice_visibility_with_cursor(
+                cur,
+                site_id=site_id,
+                current_notice_ids=list(persisted_notice_ids),
+            )
             _activate_site_after_successful_sync_with_cursor(cur, site_id)
             conn.commit()
             return {
@@ -1714,6 +1783,9 @@ def get_all_user_notices(user_id: int) -> List[dict]:
                        ) AS is_new
                 FROM notices n
                 INNER JOIN user_subscriptions us ON n.site_id = us.site_id
+                INNER JOIN subscription_visible_notices svn
+                    ON svn.subscription_id = us.subscription_id
+                   AND svn.notice_id = n.notice_id
                 WHERE us.user_id = %s
                 AND n.is_active = true
                 AND NOT EXISTS (

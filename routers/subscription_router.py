@@ -1,4 +1,5 @@
 import asyncio
+import logging
 
 from fastapi import APIRouter, HTTPException, Depends, status
 from typing import List
@@ -32,6 +33,8 @@ from services.site_error_service import (
 # 라우터 태그 명확화
 router = APIRouter(tags=["Subscriptions"])
 
+logger = logging.getLogger(__name__)
+
 @router.post("/add-site", response_model=SiteResponse)
 async def add_new_site(
     request: SiteRequest,
@@ -58,6 +61,7 @@ async def add_new_site(
 
     canonical_url = validated.url
     site_id = select_site_id(canonical_url)
+    site_was_registered = bool(site_id)
     if not site_id:
         from datetime import datetime, timezone
 
@@ -98,8 +102,8 @@ async def add_new_site(
     try:
         scrape_target_site.delay(site_id, canonical_url)
     except Exception as exc:
-        # 이미 활성화된 사이트를 새로 구독한 경우에는 등록 자체가 완료된
-        # 상태이므로 백그라운드 새로고침 큐 실패를 등록 실패로 바꾸지 않습니다.
+        # 이미 완료된 동일 사용자 구독을 다시 제출한 경우에는 등록 자체가
+        # 완료된 상태이므로 새로고침 큐 실패를 등록 실패로 바꾸지 않습니다.
         if registration_completed:
             return {
                 "status": "success",
@@ -108,19 +112,20 @@ async def add_new_site(
                 "crawl_status": crawl_status,
                 "registration_completed": True,
             }
-        update_site_crawl_state(
-            site_id,
-            crawl_status="failed",
-            validation_error_code="CRAWL_QUEUE_UNAVAILABLE",
-            validation_error="크롤링 작업을 대기열에 등록하지 못했습니다.",
-        )
+        if not site_was_registered:
+            update_site_crawl_state(
+                site_id,
+                crawl_status="failed",
+                validation_error_code="CRAWL_QUEUE_UNAVAILABLE",
+                validation_error="크롤링 작업을 대기열에 등록하지 못했습니다.",
+            )
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="CRAWL_QUEUE_UNAVAILABLE",
         ) from exc
 
-    # 기존 Flutter 호환을 위해 status=success를 유지합니다. 신규 등록은 PENDING,
-    # 이미 활성화된 사이트 구독은 ACTIVE로 명확히 구분합니다.
+    # 기존 Flutter 호환을 위해 status=success를 유지합니다. 새 구독은 기존
+    # 사이트여도 현재 스냅샷이 확정될 때까지 PENDING입니다.
     return {
         "status": "success",
         "message": "ACTIVE" if registration_completed else "PENDING",
@@ -188,10 +193,11 @@ async def remove_subscription(
         return {"status": "success", "message": "구독이 해지되었습니다."}
     except HTTPException:
         raise
-    except Exception as e:
+    except Exception:
+        logger.exception("remove_subscription 실패: site_id=%s", site_id)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"구독 해지 중 오류가 발생했습니다: {str(e)}"
+            detail="구독 해지 중 오류가 발생했습니다."
         )
 
 

@@ -514,7 +514,22 @@ async def run_full_scrape(
     method_type = api.get("method_type")
     headers = api.get("headers", {})
     payload = api.get("payload")
-    processing_state = notice_repo.select_processing_state(api_url)
+    processing_state = notice_repo.select_processing_state(
+        api_url,
+        site_id=site_id,
+    ) or {}
+    pending_subscription_snapshot = bool(
+        processing_state.get("has_pending_subscriptions")
+    )
+
+    def require_registration_snapshot(decision: str) -> str:
+        if pending_subscription_snapshot and decision == "unchanged":
+            logger.info(
+                "🆕 신규 구독의 초기 공지 스냅샷 생성을 위해 "
+                "동일 원문을 다시 추출합니다."
+            )
+            return "process"
+        return decision
     candidate_evidence = [
         {
             **item,
@@ -719,6 +734,9 @@ async def run_full_scrape(
                 observation_decision,
                 api,
             )
+            observation_decision = require_registration_snapshot(
+                observation_decision
+            )
             if observation_decision == "process":
                 logger.info("🔄 [변경 감지] 순수 JSON 데이터 동기화 시작")
                 deterministic = await _extract_with_agent_pipeline(
@@ -821,6 +839,9 @@ async def run_full_scrape(
             observation_decision,
             api,
         )
+        observation_decision = require_registration_snapshot(
+            observation_decision
+        )
         if observation_decision == "process":
             logger.info(
                 "🔄 [변경 감지] %s 데이터 동기화 시작",
@@ -897,6 +918,9 @@ async def run_full_scrape(
         soup.decompose()
 
         observation_decision = decide_observation(new_hash, processing_state)
+        observation_decision = require_registration_snapshot(
+            observation_decision
+        )
         if observation_decision == "process":
             if extracted_notices:
                 if not _persist_api_after_extraction(api, url):
@@ -936,6 +960,7 @@ async def run_full_scrape(
             logger.warning("유튜브 데이터는 찾았으나, 파싱된 게시글이 없습니다.")
             notice_repo.update_api_processing_state(
                 api_url,
+                site_id=site_id,
                 observed_hash=new_hash,
                 processed_hash=new_hash,
                 status="valid_empty",
@@ -985,6 +1010,7 @@ async def run_full_scrape(
         observation_decision,
         api,
     )
+    observation_decision = require_registration_snapshot(observation_decision)
     if observation_decision != "process":
         logger.info(
             "✅ 원문 처리 생략 (decision=%s). DB 기존 데이터 반환.",

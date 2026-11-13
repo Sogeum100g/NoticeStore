@@ -66,6 +66,7 @@ class SubscriptionUnreadRepositoryTests(unittest.TestCase):
         query, params = cursor.executions[0]
         self.assertIn("n.created_at > us.last_viewed_at", query)
         self.assertIn("n.is_active = true", query)
+        self.assertIn("subscription_visible_notices", query)
         self.assertNotIn("n.created_at > us.last_synced_at", query)
         self.assertEqual(params, (9,))
 
@@ -83,6 +84,7 @@ class SubscriptionUnreadRepositoryTests(unittest.TestCase):
         self.assertIn("n.created_at > us.last_viewed_at", query)
         self.assertIn(") AS is_new", query)
         self.assertIn("registration_completed_at IS NOT NULL", query)
+        self.assertIn("subscription_visible_notices", query)
         self.assertEqual(params, (9, 9))
 
     def test_opening_folder_updates_only_view_baseline(self):

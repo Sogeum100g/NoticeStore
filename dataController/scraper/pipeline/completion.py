@@ -92,6 +92,7 @@ def complete_notice_identity_upgrade(
     api["extractor_config"] = upgraded_config
     notice_repo.update_api_extractor(
         api_url,
+        site_id=api.get("site_id"),
         extractor_config=upgraded_config,
         schema_hash=api.get("schema_hash"),
         confidence=api.get("extractor_confidence"),
@@ -168,6 +169,7 @@ def complete_structured_processing(
         if not api.get("_pending_persistence"):
             notice_repo.update_api_processing_state(
                 api_url,
+                site_id=site_id,
                 observed_hash=new_hash,
                 status="failed",
                 error=error,
