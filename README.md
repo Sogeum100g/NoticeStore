@@ -123,6 +123,7 @@ NoticeStore/
 │   ├── migrations/       # 운영 DB 변경 스크립트
 │   ├── scripts/          # 운영·검증용 스크립트
 │   ├── tests/            # 백엔드 단위·회귀 테스트
+│   ├── e2e/              # 앱-서버 E2E 실행기와 합성 외부 경계
 │   ├── worker.py         # 수집·알림 워커와 정규 수집 일정
 │   ├── main.py           # FastAPI 애플리케이션 진입점
 │   ├── requirements.txt
@@ -138,8 +139,11 @@ NoticeStore/
 cd backend
 python run.py                                           # 로컬 API 서버
 python worker.py                                        # 로컬 수집·알림 워커
-python -m unittest discover -s tests -t tests           # 백엔드 테스트
+python -m unittest discover -s tests -t tests           # 백엔드 테스트 (API 명세 대조 포함)
+python -m e2e.run_app_server_e2e                        # 앱 API 코드 → 실제 API·워커·PostgreSQL E2E
 ```
+
+PR마다 GitHub Actions(`product-tests`)가 두 테스트를 실행합니다. 실행 방법과 검증 범위는 [backend/e2e/README.md](./backend/e2e/README.md), API 경로 기준 목록은 [backend/API_SPEC.md](./backend/API_SPEC.md)를 참고하세요.
 
 `.env`와 `docker-compose.yml`은 저장소 루트에 둡니다. 루트에서 `docker compose up -d --build`를 실행하면 됩니다.
 
