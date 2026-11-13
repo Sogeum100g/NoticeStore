@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, HTTPException, Depends
 
 # 💡 가칭 `delete_user_account`를 임포트 목록에 추가했습니다. 실제 구현하신 함수명으로 수정해 주세요.
@@ -17,6 +19,9 @@ from dependencies import get_current_user_id
 # APIRouter 객체 생성 (v1/user 하위 경로를 모두 담당)
 router = APIRouter(prefix="/user", tags=["Users"])
 
+logger = logging.getLogger(__name__)
+INTERNAL_ERROR_DETAIL = "서버 오류가 발생했습니다."
+
 @router.patch("/nickname")
 async def change_nickname(
         request: NicknameRequest,
@@ -33,8 +38,11 @@ async def change_nickname(
             "message": "닉네임이 성공적으로 변경되었습니다.",
             "nickname": request.nickname
         }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"서버 에러: {str(e)}")
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("change_nickname 실패")
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_DETAIL)
 
 @router.get("/profile")
 async def get_user_profile(user_id: int = Depends(get_current_user_id)):
@@ -56,11 +64,10 @@ async def get_user_profile(user_id: int = Depends(get_current_user_id)):
                 "is_notification_enabled": user_info.get("is_notification_enabled", False)
             }
         }
-    except KeyError as e:
-        print(f"❌ [키 에러] DB 응답에 {e} 키가 없습니다!")
-        raise HTTPException(status_code=500, detail=f"내부 데이터 매핑 에러: {e}")
-    except Exception as e:
-        print(f"❌ [서버 에러] {e}")
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("get_user_profile 실패")
         raise HTTPException(status_code=500, detail="프로필 조회 중 오류가 발생했습니다.")
 
 @router.patch("/notification")
@@ -84,8 +91,11 @@ async def update_notification(
                 "is_notification_enabled": request.is_notification_enabled
             }
         }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"서버 에러: {str(e)}")
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("update_notification 실패")
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_DETAIL)
 
 @router.post("/fcm-token")
 async def register_fcm_token(
@@ -112,9 +122,11 @@ async def register_fcm_token(
                 "device_type": request.device_type
             }
         }
-    except Exception as e:
-        print(f"❌ [서버 에러] register_fcm_token 실패: {e}")
-        raise HTTPException(status_code=500, detail=f"서버 에러: {str(e)}")
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("register_fcm_token 실패")
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_DETAIL)
 
 @router.delete("/fcm-token")
 async def delete_fcm_token(
@@ -130,9 +142,11 @@ async def delete_fcm_token(
             "status": "success", 
             "message": "해당 기기의 알림 세션이 성공적으로 종료되었습니다."
         }
-    except Exception as e:
-        print(f"❌ [서버 에러] remove_fcm_token 실패: {e}")
-        raise HTTPException(status_code=500, detail=f"서버 에러: {str(e)}")
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("remove_fcm_token 실패")
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_DETAIL)
 
 @router.delete("/me")
 async def delete_my_account(user_id: int = Depends(get_current_user_id)):
@@ -146,6 +160,8 @@ async def delete_my_account(user_id: int = Depends(get_current_user_id)):
             "status": "success",
             "message": "회원탈퇴가 성공적으로 처리되었습니다."
         }
-    except Exception as e:
-        print(f"❌ [서버 에러] delete_my_account 실패: {e}")
-        raise HTTPException(status_code=500, detail=f"서버 에러: {str(e)}")
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("delete_my_account 실패")
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_DETAIL)
