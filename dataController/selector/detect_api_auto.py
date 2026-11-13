@@ -59,6 +59,14 @@ MAX_EXTRACTION_CANDIDATE_ATTEMPTS = 3
 MAX_EVIDENCE_REASON_LENGTH = 500
 
 
+def _is_youtube_url(url: str) -> bool:
+    try:
+        hostname = (urlsplit(url or "").hostname or "").casefold()
+    except ValueError:
+        return False
+    return hostname == "youtube.com" or hostname.endswith(".youtube.com")
+
+
 def _prepare_list_candidate(candidate: Dict[str, Any], target_url: str) -> bool:
     """Keep the submitted list scope through browser redirects and cached APIs."""
     source_url = candidate.get("api_url") or ""
@@ -279,23 +287,49 @@ def _record_selection_failure(
     candidates: Optional[List[Dict[str, Any]]] = None,
     error_code: str,
     run_status: str = "failed",
+    llm_usage: Optional[Dict[str, Any]] = None,
 ) -> None:
+    llm_usage = llm_usage or {}
+    create_kwargs: Dict[str, Any] = {
+        "status": "running",
+        "selection_mode": "none",
+        "processing_mode": "candidate_selection",
+        "candidate_count": candidate_count,
+        "selection_decision": selection_decision,
+        "selection_reason": selection_reason,
+        "candidate_evidence": build_candidate_evidence(candidates or []),
+    }
+    if llm_usage:
+        create_kwargs.update(
+            {
+                "llm_used": True,
+                "llm_input_tokens": llm_usage.get("input_tokens"),
+                "llm_output_tokens": llm_usage.get("output_tokens"),
+                "llm_cost": llm_usage.get("cost"),
+            }
+        )
     crawl_run_id = notice_repo.create_crawl_run(
         site_id,
-        status="running",
-        selection_mode="none",
-        processing_mode="candidate_selection",
-        candidate_count=candidate_count,
-        selection_decision=selection_decision,
-        selection_reason=selection_reason,
-        candidate_evidence=build_candidate_evidence(candidates or []),
+        **create_kwargs,
     )
-    notice_repo.finish_crawl_run(
-        crawl_run_id,
-        status=run_status,
-        error_code=error_code,
-        error_message=selection_reason,
-    )
+    finish_kwargs: Dict[str, Any] = {
+        "status": run_status,
+        "error_code": error_code,
+        "error_message": selection_reason,
+    }
+    if llm_usage:
+        finish_kwargs.update(
+            {
+                "llm_used": True,
+                "llm_input_tokens": llm_usage.get("input_tokens"),
+                "llm_output_tokens": llm_usage.get("output_tokens"),
+                "llm_cost": llm_usage.get("cost"),
+                "agent_stage_telemetry": [
+                    {"stage": "api_selector", **llm_usage}
+                ],
+            }
+        )
+    notice_repo.finish_crawl_run(crawl_run_id, **finish_kwargs)
 
 
 def save_site(url: str) -> Optional[int]:
@@ -465,8 +499,17 @@ def _sync_validate_candidate(candidate: Dict[str, Any]) -> Tuple[str, str]:
                 content_type=content_type,
             )
             candidate["validation_analysis"] = analysis
+            response_url = getattr(response, "url", None)
+            if not isinstance(response_url, str) or not response_url:
+                response_url = api_url
+            is_youtube_community = bool(
+                analysis["analysis_kind"] == "youtube_yt_initial_data"
+                and _is_youtube_url(response_url)
+            )
+            if is_youtube_community:
+                candidate["is_youtube_community"] = True
             has_semantic_list = (
-                analysis["has_repeated_records"]
+                (analysis["has_repeated_records"] or is_youtube_community)
                 and "title" in analysis["data_key_hits"]
                 and (
                     "date" in analysis["data_key_hits"]
@@ -475,9 +518,6 @@ def _sync_validate_candidate(candidate: Dict[str, Any]) -> Tuple[str, str]:
                 )
             )
             if has_semantic_list:
-                response_url = getattr(response, "url", None)
-                if not isinstance(response_url, str) or not response_url:
-                    response_url = api_url
                 candidate["_validated_response_snapshot"] = {
                     "body_text": text,
                     "content_type": content_type,
@@ -834,6 +874,7 @@ async def find_api(
             selection_reason=selection_reason,
             candidates=replay_pool,
             error_code="CANDIDATE_SELECTION_FAILED",
+            llm_usage=failed_llm_usage,
         )
         notice_repo.update_site_crawl_state(
             site_id,
@@ -864,7 +905,11 @@ async def find_api(
         prepared["site_id"] = site_id
         prepared["_candidate_count"] = len(candidates)
         prepared["_llm_used"] = (
-            attempt_index == 1 and prepared.get("selection_mode") == "llm"
+            attempt_index == 1
+            and (
+                prepared.get("selection_mode") == "llm"
+                or bool(prepared.get("_llm_attempted"))
+            )
         )
         prepared["selection_decision"] = (
             prepared.get("selection_decision") or selection_decision

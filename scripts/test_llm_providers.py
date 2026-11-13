@@ -53,6 +53,7 @@ SMOKE_CANDIDATES = [
 
 def _redact_secrets(message: str) -> str:
     for name in (
+        "OPENAI_API_KEY_API_SELECTOR",
         "OPEN_AI_API_KEY_SELECT_API",
         "OPENAI_API_KEY",
         "GEMINI_API_KEY_SELECT_API",
