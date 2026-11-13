@@ -6,12 +6,14 @@ import 'help/help_manager_screen.dart';
 import 'keyword/keyword_manager_screen.dart';
 import 'notification/notification_manager_screen.dart';
 
+// 새롭게 추가된 Provider 및 모델 임포트
 import '../../providers/settings_provider.dart';
 import '../../providers/notice_provider.dart';
 import '../../providers/favorite_provider.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
+
 
   Future<void> _navigateToSubScreen(BuildContext context, Widget screen) async {
     final int? targetIndex = await Navigator.push<int>(
@@ -44,8 +46,8 @@ class SettingsScreen extends StatelessWidget {
           ),
           TextButton(
             onPressed: () {
-              Navigator.pop(context);
-              context.read<AuthProvider>().signOut(settingsProv);
+              Navigator.pop(context); // 다이얼로그 닫기
+              context.read<AuthProvider>().signOut(settingsProv); // 로그아웃 실행
             },
             child: const Text('확인', style: TextStyle(color: Colors.red)),
           ),
@@ -55,6 +57,7 @@ class SettingsScreen extends StatelessWidget {
   }
 
   void _showEditNicknameDialog(BuildContext context) {
+    // 💡 초기값으로 현재 닉네임을 넣어주면 사용자가 수정하기 더 편함
     final TextEditingController controller = TextEditingController(
         text: context.read<AuthProvider>().nickname == '로그인 필요'
             ? ''
@@ -67,11 +70,11 @@ class SettingsScreen extends StatelessWidget {
         title: const Text('닉네임 변경'),
         content: TextField(
           controller: controller,
-          maxLength: 20,
-          maxLengthEnforcement: MaxLengthEnforcement.enforced,
+          maxLength: 20, // 💡 DB varchar(20)에 맞춘 글자 수 제한 [cite: 2026-02-20]
+          maxLengthEnforcement: MaxLengthEnforcement.enforced, // 20자 초과 입력 차단
           decoration: const InputDecoration(
             hintText: '새로운 닉네임을 입력하세요',
-            helperText: '최대 20자까지 입력 가능합니다.',
+            helperText: '최대 20자까지 입력 가능합니다.', // 사용자 안내 메시지
             suffixIcon: Icon(Icons.abc),
           ),
         ),
@@ -84,6 +87,7 @@ class SettingsScreen extends StatelessWidget {
             onPressed: () async {
               final String trimmedName = controller.text.trim();
 
+              // 💡 유효성 검사: 비어있지 않고 20자 이하인지 최종 확인
               if (trimmedName.isNotEmpty && trimmedName.length <= 20) {
                 await context.read<AuthProvider>().updateNickname(trimmedName);
                 if (context.mounted) Navigator.pop(context);
@@ -113,8 +117,9 @@ class SettingsScreen extends StatelessWidget {
             ),
             TextButton(
               onPressed: () async {
-                Navigator.pop(context);
+                Navigator.pop(context); // 다이얼로그 닫기
 
+                // AuthProvider를 통해 탈퇴 로직 실행
                 final authProvider = context.read<AuthProvider>();
                 final bool success = await authProvider.deleteAccount();
 
@@ -122,6 +127,8 @@ class SettingsScreen extends StatelessWidget {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(content: Text('회원탈퇴가 완료되었습니다. 이용해 주셔서 감사합니다.')),
                   );
+                  // AuthProvider 내부에서 _user를 null로 만들고 notifyListeners()를 호출하므로,
+                  // App의 MainWrapper가 이를 감지해 자동으로 로그인 화면으로 이동시킬 것입니다.
                 } else if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(content: Text('회원탈퇴 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.')),
@@ -137,9 +144,11 @@ class SettingsScreen extends StatelessWidget {
   }
 
   void _shareInviteLink(BuildContext context) {
+    // 1. 유저 ID 가져오기
     final user = context.read<AuthProvider>().user;
     if (user == null) return;
 
+    // 2. SettingsProvider를 통해 로직 실행
     context.read<SettingsProvider>().shareInviteLink(user.userId);
   }
 
@@ -147,6 +156,8 @@ class SettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final settingsProv = context.watch<SettingsProvider>();
     final authProvider = context.watch<AuthProvider>();
+    // 💡 이제 favoriteProv 데이터를 직접 넘기지 않으므로 watch 대신 read를 쓰거나 생략 가능하지만,
+    // 추후 설정 창에 즐겨찾기 관련 요약 정보를 띄울 수도 있으므로 유지해도 무방합니다.
     final favoriteProv = context.watch<FavoriteProvider>();
 
     final currentSettings = settingsProv.settings;
@@ -154,6 +165,7 @@ class SettingsScreen extends StatelessWidget {
     return ListView(
       children: [
         const SizedBox(height: 20),
+        // 프로필 섹션 (기존 유지)
         ListTile(
           leading: const CircleAvatar(
             backgroundColor: Colors.blueGrey,
@@ -170,6 +182,7 @@ class SettingsScreen extends StatelessWidget {
         ),
         const Divider(),
 
+        // 1. 알림 설정
         _buildSettingsItem(
           icon: Icons.notifications_active_outlined,
           title: '알림 설정',
@@ -180,24 +193,34 @@ class SettingsScreen extends StatelessWidget {
           onTap: () => _navigateToSubScreen(context, const NotificationManagerScreen()),
         ),
 
+        // 2. 키워드 관리 (리팩토링 포인트! 🚀)
         _buildSettingsItem(
           icon: Icons.key_outlined,
           title: '키워드 관리',
-          subtitle: "폴더별 자동 분류 키워드를 설정합니다.",
+          subtitle: "폴더별 자동 분류 키워드를 설정합니다.", // 💡 사용자 이해를 돕는 자막 추가
           onTap: () => _navigateToSubScreen(
             context,
-            const KeywordManagerScreen(),
+            const KeywordManagerScreen(), // 💡 파라미터 없이 깔끔하게 호출! [cite: 2026-02-21]
           ),
         ),
 
+        // 3. 도움말
         _buildSettingsItem(
           icon: Icons.help_outline,
           title: '도움말 및 지원',
           onTap: () => _navigateToSubScreen(context, const HelpManagerScreen()),
         ),
 
+        // 💡 신규 추가: 친구 초대하기
+        // _buildSettingsItem(
+        //   icon: Icons.card_giftcard,
+        //   title: '친구 초대하고 한도 늘리기',
+        //   onTap: () => _shareInviteLink(context),
+        // ),
+
         const Divider(),
 
+        // 4. 로그아웃
         _buildSettingsItem(
           icon: Icons.logout,
           iconColor: Colors.grey,
@@ -206,6 +229,8 @@ class SettingsScreen extends StatelessWidget {
           onTap: () => _showLogoutDialog(context, settingsProv),
         ),
 
+
+        // 6. 버전 정보
         Padding(
           padding: const EdgeInsets.all(16.0),
           child: Text(
@@ -218,13 +243,15 @@ class SettingsScreen extends StatelessWidget {
       ],
     );
 
+
   }
 
+  // 💡 subtitle을 지원하도록 위젯 빌더 수정
   Widget _buildSettingsItem({
     required IconData icon,
     required String title,
     required VoidCallback onTap,
-    String? subtitle,
+    String? subtitle, // 👈 추가
     Widget? trailing,
     Color? textColor,
     Color? iconColor,

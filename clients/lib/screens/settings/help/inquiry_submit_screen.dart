@@ -11,6 +11,7 @@ import '../../../models/site_model.dart';
 import '../../../providers/notice_provider.dart';
 import '../settings_wrapper.dart';
 
+
 class InquirySubmitScreen extends StatefulWidget {
   final int? initialSiteId;
 
@@ -19,6 +20,7 @@ class InquirySubmitScreen extends StatefulWidget {
   @override
   State<InquirySubmitScreen> createState() => _InquirySubmitScreenState();
 }
+
 
 class _InquirySiteOption {
   final int siteId;
@@ -60,6 +62,7 @@ class _InquirySiteOption {
 
   String get statusLabel => crawlStatus.label;
 }
+
 
 class _InquirySubmitScreenState extends State<InquirySubmitScreen> {
   final _formKey = GlobalKey<FormState>();
@@ -186,6 +189,7 @@ class _InquirySubmitScreenState extends State<InquirySubmitScreen> {
           message = '로그인이 필요합니다.';
         }
       } on FormatException {
+        // 사용자에게는 안전한 기본 문구를 표시한다.
       }
       throw _InquirySubmitException(message);
     } on TimeoutException {
@@ -413,6 +417,7 @@ class _InquirySubmitScreenState extends State<InquirySubmitScreen> {
     );
   }
 }
+
 
 class _InquirySubmitException implements Exception {
   final String message;

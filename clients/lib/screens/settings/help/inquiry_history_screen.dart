@@ -25,6 +25,7 @@ class _InquiryHistoryScreenState extends State<InquiryHistoryScreen> {
     _fetchInquiries();
   }
 
+  // 서버에서 내 문의 내역 가져오기
   Future<void> _fetchInquiries() async {
     try {
       final token = await storage.read(key: "jwt_token");
@@ -36,6 +37,7 @@ class _InquiryHistoryScreenState extends State<InquiryHistoryScreen> {
         return;
       }
 
+      // 💡 서버 IP/도메인 주소로 변경하세요
       final url = Uri.parse('https://${_ipAddress}/v1/inquiries/me');
       final response = await http.get(
         url,
@@ -65,6 +67,7 @@ class _InquiryHistoryScreenState extends State<InquiryHistoryScreen> {
     }
   }
 
+  // 날짜 포맷팅 함수 (예: 2026-02-25T21:18:12 -> 2026.02.25)
   String _formatDate(String? dateString) {
     if (dateString == null) return '';
     try {
@@ -175,6 +178,7 @@ class _InquiryHistoryScreenState extends State<InquiryHistoryScreen> {
               ),
             ),
             children: [
+              // 1. 유저의 질문 영역
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(16),
@@ -188,6 +192,7 @@ class _InquiryHistoryScreenState extends State<InquiryHistoryScreen> {
                   ],
                 ),
               ),
+              // 2. 관리자 답변 영역 (답변이 있을 때만 표시)
               if (isResolved && inquiry['reply_content'] != null)
                 Container(
                   width: double.infinity,

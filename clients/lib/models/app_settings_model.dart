@@ -1,3 +1,4 @@
+// lib/models/app_settings_model.dart
 
 class AppSettingsModel {
   final bool isNotificationEnabled;
@@ -12,6 +13,7 @@ class AppSettingsModel {
     required this.globalKeywords,
   });
 
+  // 저장값이 없는 경우 전체 알림은 안전하게 OFF로 시작합니다.
   factory AppSettingsModel.fromJson(Map<String, dynamic> json) {
     return AppSettingsModel(
       isNotificationEnabled: json['is_notification_enabled'] ?? false,
@@ -28,6 +30,7 @@ class AppSettingsModel {
     'global_keywords': globalKeywords,
   };
 
+  // 💡 [불변성 유지] 필드 확장 [cite: 2025-10-01]
   AppSettingsModel copyWith({
     bool? isNotificationEnabled,
     bool? isDarkMode,

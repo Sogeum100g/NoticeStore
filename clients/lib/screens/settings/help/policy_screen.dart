@@ -17,23 +17,34 @@ class PolicyScreen extends StatelessWidget {
           const Divider(height: 10, thickness: 1),
           const SizedBox(height: 20),
 
+          // 1. 데이터 수집 정책
+          // _buildPolicyStepItem(
+          //   number: "01",
+          //   title: "데이터 수집 및 Robots.txt 정책",
+          //   description: "공지저장소는 각 웹사이트의 robots.txt 규약을 엄격히 준수합니다. 수집 허용된 범위 내에서만 정보를 가져오며, 서버 부하를 방지하기 위해 요청에 간격을 두고 있습니다.",
+          // ),
+
+          // 2. 보안 정책
           _buildPolicyStepItem(
             number: "01",
             title: "보안 및 비정상 접근 방지",
             description: "사용자의 안전한 서비스 이용을 위해 모든 데이터 통신은 암호화(SSL) 처리됩니다. 특정 사이트에 대한 과도한 트래픽 집중을 방지하여 해당 서비스의 안정성을 해치지 않는 범위 내에서 동작합니다.",
           ),
 
+          // 3. 계정 보안
           _buildPolicyStepItem(
             number: "02",
             title: "로그인 및 계정 보안",
             description: "로그인이 필요하지 않은 공개된 사이트에 한해서 접근 가능합니다.",
           ),
 
+          // 4. 법적 책임 및 고지
           _buildPolicyStepItem(
             number: "03",
             title: "법적 책임 및 고지",
             description: "본 애플리케이션은 공개된 공지사항 정보의 효율적인 전달을 목적으로 하며, 저작권법 및 관련 법령을 준수합니다.",
           ),
+          // 4. 법적 책임 및 고지
           _buildPolicyStepItem(
             number: "04",
             title: "사이트 등록의 유효 범위",
@@ -61,11 +72,13 @@ class PolicyScreen extends StatelessWidget {
     );
   }
 
+  // 정책 항목 위젯 - 아이콘과 숫자 색상을 검은색으로 고정
   Widget _buildPolicyStepItem({
     required String number,
     required String title,
     required String description,
   }) {
+    // 모든 포인트 컬러를 검은색 계열로 설정
     const Color primaryBlack = Colors.black87;
     const Color secondaryBlack = Colors.black54;
 
@@ -74,6 +87,7 @@ class PolicyScreen extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // 숫자 영역 (검은색 투명도 조절)
           SizedBox(
             width: 35,
             child: Text(
@@ -81,7 +95,7 @@ class PolicyScreen extends StatelessWidget {
               style: const TextStyle(
                 fontSize: 20,
                 fontWeight: FontWeight.bold,
-                color: secondaryBlack,
+                color: secondaryBlack, // 차분한 검은색
               ),
             ),
           ),
@@ -107,7 +121,7 @@ class PolicyScreen extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 14,
                     height: 1.6,
-                    color: Colors.grey[800],
+                    color: Colors.grey[800], // 본문은 가독성을 위해 짙은 회색
                   ),
                 ),
               ],

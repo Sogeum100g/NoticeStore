@@ -18,46 +18,41 @@ class _RecommendSiteShowcaseScreenState
   static const _groups = <_RecommendationGroup>[
     _RecommendationGroup(
       label: '대학생',
-      icon: Icons.school_outlined,
-      color: Color(0xFF5B5BD6),
-      headline: '학교 공지를 놓치지 않게',
-      description: '신청 기간이 짧은 학사·장학·생활관 소식을 한곳에서 확인해 보세요.',
-      examples: ['학교 학사·수업 공지', '학생지원·장학 게시판', '생활관 입사·모집 공지'],
+      color: Color(0xFFB8BDC7),
+      headline: '각종 공지사항, 변동 사항 바로 확인',
+      description: '신청 기간이 짧은 학사, 장학, 생활관 소식',
+      examples: ['학교 학사 공지 및 수업 공지', '학생 지원 장학 게시판', '한국장학재단', '생활관 입사/모집 공지'],
     ),
     _RecommendationGroup(
-      label: '취업 준비',
-      icon: Icons.work_outline_rounded,
-      color: Color(0xFF167D6A),
-      headline: '필요한 일정을 능동적으로 챙기기',
-      description: '관심 기업과 대외활동 사이트의 새 모집 공고를 꾸준히 확인할 수 있어요.',
-      examples: ['관심 기업 채용 게시판', '인턴·대외활동 모집 공고', '공모전·교육 프로그램'],
+      label: '취업 및 대외 활동 정보',
+      color: Color(0xFFB8BDC7),
+      headline: '각종 공지사항, 변동 사항 바로 확인',
+      description: '관심 기업과 대외활동 사이트의 새 모집 공고',
+      examples: ['관심 기업 채용 게시판', '인턴, 대외활동 모집 공고', '공모전, 교육 프로그램'],
     ),
     _RecommendationGroup(
-      label: '사업·입찰',
-      icon: Icons.business_center_outlined,
-      color: Color(0xFFB45F24),
-      headline: '지원 사업 기회, 정책 변경을 수시로 확인',
-      description: '사업자에게 필요한 정부 지원사업과 입찰 공고를 모아서 확인해 보세요.',
+      label: '사업 및 입찰',
+      color: Color(0xFFB8BDC7),
+      headline: '각종 공지사항, 변동 사항 바로 확인',
+      description: '사업자에게 필요한 정부 지원사업과 입찰 공고',
       examples: ['K-Startup 사업공고', '기업마당 지원사업', 'KISA', '대한민국 정책브리핑 보도자료'],
     ),
     _RecommendationGroup(
-      label: '생활·복지',
-      icon: Icons.home_work_outlined,
-      color: Color(0xFF376EB5),
-      headline: '내 생활에 필요한 소식',
-      description: '거주 지역의 복지·청약·행사 소식을 필요할 때 바로 확인할 수 있어요.',
-      examples: ['시·구청 새소식', '복지·청년정책 공고', '공공임대·청약 공고', '서울문화포털'],
+      label: '생활 및 복지',
+      color: Color(0xFFB8BDC7),
+      headline: '각종 공지사항, 변동 사항 바로 확인',
+      description: '거주 지역의 복지, 청약, 행사 소식',
+      examples: ['시, 구청 새소식', '복지, 청년정책 공고', '공공임대, 청약 공고', '서울문화포털'],
     ),
     _RecommendationGroup(
-      label: '취미·기타',
-      icon: Icons.interests_outlined,
-      color: Color(0xFF9A4E93),
-      headline: '좋아하는 소식도 놓치지 않게',
-      description: '자주 찾아보던 모임·행사·크리에이터 소식도 공지처럼 편하게 모아보세요.',
+      label: '취미와 기타',
+      color: Color(0xFFB8BDC7),
+      headline: '각종 공지 사항, 변동 사항 바로 확인',
+      description: '자주 찾는 모임, 행사, 유튜브 커뮤니티 게시물, 크리에이터 소식',
       examples: [
-        '동호회·협회 공지',
+        '동호회, 협회 공지',
         '게임 및 기타 게릴라 이벤트',
-        '공연·전시·지역 축제',
+        '공연/전시/지역 축제',
         '크리에이터 커뮤니티 게시물',
       ],
     ),
@@ -66,6 +61,7 @@ class _RecommendSiteShowcaseScreenState
   int _selectedGroupIndex = 0;
 
   void _goToAddSite() {
+    // SettingsScreen까지 탭 인덱스를 전달해 사이트 추가 탭으로 이동합니다.
     Navigator.pop(context, 3);
   }
 
@@ -94,7 +90,7 @@ class _RecommendSiteShowcaseScreenState
           _buildHero(palette),
           const SizedBox(height: 32),
           Text(
-            '어떤 소식을 찾고 있나요?',
+            '어떤 걸 찾아볼까요',
             style: TextStyle(
               color: palette.primaryText,
               fontSize: 20,
@@ -148,7 +144,7 @@ class _RecommendSiteShowcaseScreenState
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '놓치기 쉬운 정보를 한곳에',
+            '놓치기 쉬운 정보를 한곳에 모아놓고 취사 선택합니다.',
             style: TextStyle(
               color: palette.secondaryText,
               fontSize: 12,
@@ -157,10 +153,10 @@ class _RecommendSiteShowcaseScreenState
           ),
           const SizedBox(height: 18),
           Text(
-            '매일 홈페이지를\n확인하지 않아도 돼요',
+            '새로운 소식이 알아서 구독 폴더에 들어옵니다.',
             style: TextStyle(
               color: palette.primaryText,
-              fontSize: 25,
+              fontSize: 20,
               height: 1.25,
               fontWeight: FontWeight.w800,
               letterSpacing: -0.7,
@@ -168,7 +164,8 @@ class _RecommendSiteShowcaseScreenState
           ),
           const SizedBox(height: 12),
           Text(
-            '자주 보는 공개 게시판을 등록하면 새 소식을 한곳에서 확인하고, 원하는 사이트만 별개로 구독해서 알림을 받을 수 있어요.',
+            '자주 보는 페이지를 등록하면 새 소식을 한곳에 모아놓고'
+            '\n페이지별로 알림을 받아볼 수 있습니다.',
             style: TextStyle(
               color: palette.secondaryText,
               fontSize: 14,
@@ -176,39 +173,25 @@ class _RecommendSiteShowcaseScreenState
             ),
           ),
           const SizedBox(height: 22),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              onPressed: _goToAddSite,
-              icon: const Icon(Icons.add_link_rounded, size: 20),
-              label: const Text('사이트 추가하기'),
-              style: FilledButton.styleFrom(
-                backgroundColor: palette.primaryText,
-                foregroundColor: palette.surface,
-                padding: const EdgeInsets.symmetric(vertical: 15),
-                textStyle: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
+          TextButton.icon(
+            onPressed: _goToAddSite,
+            icon: const Icon(Icons.add_link_rounded, size: 18),
+            label: const Text('사이트 추가하기'),
+            style: TextButton.styleFrom(
+              foregroundColor: palette.secondaryText,
+              padding: EdgeInsets.zero,
+              textStyle: const TextStyle(fontWeight: FontWeight.w800),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
           ),
           const SizedBox(height: 12),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(
-                Icons.lock_open_outlined,
-                size: 16,
-                color: palette.secondaryText,
-              ),
               const SizedBox(width: 7),
               Expanded(
                 child: Text(
-                  '로그인 없이 볼 수 있는 공개 사이트를 등록할 수 있어요.',
+                  '로그인 없이 볼 수 있는 개방적인 사이트에 접근 가능합니다.',
                   style: TextStyle(
                     color: palette.secondaryText,
                     fontSize: 12,
@@ -238,11 +221,6 @@ class _RecommendSiteShowcaseScreenState
             child: ChoiceChip(
               selected: isSelected,
               onSelected: (_) => setState(() => _selectedGroupIndex = index),
-              avatar: Icon(
-                group.icon,
-                size: 18,
-                color: isSelected ? Colors.white : palette.secondaryText,
-              ),
               label: Text(group.label),
               labelStyle: TextStyle(
                 color: isSelected ? Colors.white : palette.primaryText,
@@ -282,45 +260,23 @@ class _RecommendSiteShowcaseScreenState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: group.color.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(13),
-                ),
-                child: Icon(group.icon, color: group.color, size: 23),
-              ),
-              const SizedBox(width: 13),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      group.headline,
-                      style: TextStyle(
-                        color: palette.primaryText,
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.3,
-                      ),
-                    ),
-                    const SizedBox(height: 5),
-                    Text(
-                      group.description,
-                      style: TextStyle(
-                        color: palette.secondaryText,
-                        fontSize: 13,
-                        height: 1.45,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+          Text(
+            group.headline,
+            style: TextStyle(
+              color: palette.primaryText,
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.3,
+            ),
+          ),
+          const SizedBox(height: 5),
+          Text(
+            group.description,
+            style: TextStyle(
+              color: palette.secondaryText,
+              fontSize: 13,
+              height: 1.45,
+            ),
           ),
           const SizedBox(height: 20),
           ...group.examples.map(
@@ -356,16 +312,16 @@ class _RecommendSiteShowcaseScreenState
 
   Widget _buildHowItWorks(_ShowcasePalette palette) {
     const steps = [
-      (Icons.link_rounded, '주소 등록', '자주 보는 게시판 주소를 추가해요. 사이트에서 \'공유\' 기능으로도 추가할 수 있습니다.'),
-      (Icons.inventory_2_outlined, '한곳에 정리', '새 공고를 구독별로 모읍니다.'),
-      (Icons.notifications_none_rounded, '선택 알림', '원하는 구독의 알림만 받아봅니다.'),
+      (Icons.link_rounded, '주소 등록', '자주 보는 게시판 주소를 입력합니다.\n브라우저 앱의 \'공유\' 기능으로도 추가할 수 있습니다.'),
+      (Icons.folder_copy_outlined, '한곳에 정리', '새 공고를 구독별로 모읍니다.'),
+      (Icons.notifications_none_rounded, '푸시 알림', '원하는 구독의 알림만 받아봅니다.'),
     ];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          '주소 한 번 등록하면 끝',
+          '주소 등록',
           style: TextStyle(
             color: palette.primaryText,
             fontSize: 20,
@@ -439,7 +395,7 @@ class _RecommendSiteShowcaseScreenState
             children: [
               Expanded(
                 child: Text(
-                  '사이트 등록에 문제가 있나요?',
+                  '사이트 등록에 문제가 있다면..',
                   style: TextStyle(
                     color: palette.primaryText,
                     fontSize: 16,
@@ -464,7 +420,7 @@ class _RecommendSiteShowcaseScreenState
             icon: const Icon(Icons.chat_bubble_outline_rounded, size: 18),
             label: const Text('문의하기'),
             style: TextButton.styleFrom(
-              foregroundColor: palette.accent,
+              foregroundColor: palette.secondaryText,
               padding: EdgeInsets.zero,
               textStyle: const TextStyle(fontWeight: FontWeight.w800),
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -478,7 +434,6 @@ class _RecommendSiteShowcaseScreenState
 
 class _RecommendationGroup {
   final String label;
-  final IconData icon;
   final Color color;
   final String headline;
   final String description;
@@ -486,7 +441,6 @@ class _RecommendationGroup {
 
   const _RecommendationGroup({
     required this.label,
-    required this.icon,
     required this.color,
     required this.headline,
     required this.description,
@@ -520,7 +474,7 @@ class _ShowcasePalette {
         secondaryText: Color(0xFFB8BDC7),
         surface: Color(0xFF1B1D21),
         border: Color(0xFF30343B),
-        accent: Color(0xFF8BB8FF),
+        accent: Color(0xFFB8BDC7),
         softAccent: Color(0xFF222F42),
         cardShadow: [],
       );
@@ -531,8 +485,8 @@ class _ShowcasePalette {
       secondaryText: Color(0xFF667085),
       surface: Colors.white,
       border: Color(0xFFE7EAF0),
-      accent: Color(0xFF2563A9),
-      softAccent: Color(0xFFEDF4FC),
+      accent: Color(0xFF000000),
+      softAccent: Color(0xFFD3D3D3),
       cardShadow: [
         BoxShadow(
           color: Color(0x0F17202E),

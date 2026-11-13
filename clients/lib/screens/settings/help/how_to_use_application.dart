@@ -1,7 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
-import '../settings_wrapper.dart';
+import '../settings_wrapper.dart'; // 프로젝트 구조에 맞는 경로로 확인하세요.
 
 class HowToUseApplication extends StatelessWidget {
   const HowToUseApplication({super.key});
@@ -11,12 +11,12 @@ class HowToUseApplication extends StatelessWidget {
       context: context,
       barrierDismissible: true,
       barrierLabel: "Dismiss",
-      barrierColor: Colors.black54,
+      barrierColor: Colors.black54, // 배경을 어둡게 처리하여 몰입감 향상
       transitionDuration: const Duration(milliseconds: 200),
       pageBuilder: (context, animation, secondaryAnimation) {
         return Center(
           child: Container(
-            width: MediaQuery.of(context).size.width * 0.9,
+            width: MediaQuery.of(context).size.width * 0.9, // 화면 너비의 90% 사용
             margin: const EdgeInsets.symmetric(vertical: 40),
             decoration: BoxDecoration(
               color: Colors.white,
@@ -26,6 +26,7 @@ class HowToUseApplication extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  // 상단 타이틀
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 16),
                     child: Text(
@@ -34,10 +35,11 @@ class HowToUseApplication extends StatelessWidget {
                         fontSize: 16,
                         fontWeight: FontWeight.bold,
                         color: Colors.black,
-                        decoration: TextDecoration.none,
+                        decoration: TextDecoration.none, // 기본 텍스트 스타일 제거
                       ),
                     ),
                   ),
+                  // 확대된 이미지 영역
                   Flexible(
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -45,11 +47,12 @@ class HowToUseApplication extends StatelessWidget {
                         borderRadius: BorderRadius.circular(8),
                         child: Image.asset(
                           'assets/images/example_site.png',
-                          fit: BoxFit.contain,
+                          fit: BoxFit.contain, // 전체가 다 보이도록 설정
                         ),
                       ),
                     ),
                   ),
+                  // 설명 문구
                   const Padding(
                     padding: EdgeInsets.all(16),
                     child: Text(
@@ -63,6 +66,7 @@ class HowToUseApplication extends StatelessWidget {
                       textAlign: TextAlign.center,
                     ),
                   ),
+                  // 닫기 버튼 (검은색 테마 반영)
                   CupertinoButton(
                     child: const Text(
                       "닫기",
@@ -92,6 +96,7 @@ class HowToUseApplication extends StatelessWidget {
           children: [
             _buildHeader(),
             const SizedBox(height: 30),
+            // 설명이 추가된 01번 스텝
             _buildStepItem(
               number: "01",
               title: "사이트 구독",
@@ -132,6 +137,7 @@ class HowToUseApplication extends StatelessWidget {
     );
   }
 
+  // 상단 헤더 섹션
   Widget _buildHeader() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -153,6 +159,7 @@ class HowToUseApplication extends StatelessWidget {
     );
   }
 
+  // 단계별 항목 위젯
   Widget _buildStepItem({
     required String number,
     required String title,
@@ -163,8 +170,9 @@ class HowToUseApplication extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 30.0),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.start, // 핵심: 모든 요소를 상단 정렬
         children: [
+          // 1. 숫자 부분 (너비를 고정하여 정렬 유지)
           SizedBox(
             width: 35,
             child: Text(
@@ -177,10 +185,12 @@ class HowToUseApplication extends StatelessWidget {
             ),
           ),
 
+          // 2. 내용 부분 (Icon + Text)
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // 아이콘과 타이틀 정렬
                 Row(
                   children: [
                     Icon(icon, size: 20, color: iconColor),
@@ -196,11 +206,12 @@ class HowToUseApplication extends StatelessWidget {
                 ),
                 const SizedBox(height: 10),
 
+                // 설명 텍스트 (줄바꿈 시에도 정렬 유지)
                 Text(
                   description,
                   style: TextStyle(
                     fontSize: 14,
-                    height: 1.6,
+                    height: 1.6, // 줄 간격을 조절하여 가독성 향상
                     color: Colors.grey[700],
                   ),
                 ),
@@ -216,6 +227,7 @@ class HowToUseApplication extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // 1. 섹션 헤더
         const Text(
           "이용 시 참고해 주세요!",
           style: TextStyle(
@@ -231,6 +243,7 @@ class HowToUseApplication extends StatelessWidget {
         ),
         const SizedBox(height: 16),
 
+        // 2. 팁 박스 컨테이너
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
@@ -239,26 +252,42 @@ class HowToUseApplication extends StatelessWidget {
           ),
           child: Column(
             children: [
+              // 첫 번째 팁: 키워드 필터링
+              // _buildTipItem(
+              //   icon: Icons.auto_awesome_rounded, // 더 세련된 반짝이 아이콘으로 변경
+              //   iconColor: Colors.orangeAccent,
+              //   text: "즐겨찾기 폴더별로 키워드를 다르게 설정하면 내가 원하는 것만 볼 수 있도록 정교한 필터링이 가능합니다.",
+              // ),
+              // const Padding(
+              //   padding: EdgeInsets.symmetric(vertical: 12.0),
+              //   child: Divider(height: 1, color: Colors.black12),
+              // ),
+              // 두 번째 팁: 게시판 규격 및 참고자료
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   _buildTipItem(
+                    // icon: Icons.account_tree_rounded, // 구조(Hierarchy)를 상징하는 아이콘으로 변경
+                    // iconColor: Colors.blueAccent,
                     text: "사이트마다 게시판 구조와 동작 방식이 다르므로, 일부 사이트는 추출이 원활하지 않을 수 있습니다. 문제 발생 시 문의를 통해 알려주시기 바랍니다.",
                   ),
                   const SizedBox(height: 12),
+                  // 추가된 버튼 및 이미지 영역
                   Padding(
-                    padding: const EdgeInsets.only(left: 0),
+                    padding: const EdgeInsets.only(left: 0), // 아이콘 너비만큼 들여쓰기
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        // 1. 참고자료 확인 버튼
                         CupertinoButton(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 12,
                             vertical: 6,
                           ),
-                          color: const Color(0xFFF0F4F8),
+                          color: const Color(0xFFF0F4F8), // 부드러운 블루그레이 톤
                           borderRadius: BorderRadius.circular(8),
                           onPressed: () {
+                            // 버튼 클릭 시 상세 가이드 팝업 노출
                             _showExampleDetail(context);
                           },
                           child: Row(
@@ -267,7 +296,7 @@ class HowToUseApplication extends StatelessWidget {
                               const Text(
                                 "참고자료 확인하기",
                                 style: TextStyle(
-                                  color: Color(0xFF007AFF),
+                                  color: Color(0xFF007AFF), // Cupertino Blue
                                   fontSize: 12,
                                   fontWeight: FontWeight.bold,
                                 ),
@@ -283,15 +312,16 @@ class HowToUseApplication extends StatelessWidget {
                         ),
                         const SizedBox(height: 12),
 
+                        // 2. 게시판 구조 예시 이미지 프리뷰
                         GestureDetector(
                           onTap: () =>
-                              _showExampleDetail(context),
+                              _showExampleDetail(context), // 이미지 클릭 시에도 상세 보기
                           child: Container(
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(12),
                               border: Border.all(
                                 color: Colors.black12,
-                              ),
+                              ), // 이미지 경계 구분
                             ),
                             child: ClipRRect(
                               borderRadius: BorderRadius.circular(11),
@@ -300,6 +330,7 @@ class HowToUseApplication extends StatelessWidget {
                                 width: double.infinity,
                                 height: 160,
                                 fit: BoxFit.cover,
+                                // 이미지 로드 실패 시 가이드 텍스트 표시
                                 errorBuilder: (context, error, stackTrace) =>
                                     Container(
                                       height: 120,
@@ -344,12 +375,16 @@ class HowToUseApplication extends StatelessWidget {
     );
   }
 
+  // 개별 항목을 만드는 헬퍼 위젯
   Widget _buildTipItem({
+    // required IconData icon,
+    // required Color iconColor,
     required String text,
   }) {
     return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.start, // 아이콘을 텍스트 첫 줄에 고정
       children: [
+        // Icon(icon, color: iconColor, size: 22),
         const SizedBox(width: 12),
         Expanded(
           child: Text(
