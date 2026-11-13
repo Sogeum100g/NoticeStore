@@ -52,16 +52,25 @@ Always Free Object Storage는 모든 버킷을 합쳐 20GB입니다. 보관 개�
 
 API 키를 서버에 두지 않고, 인스턴스 자체에 이 버킷 권한만 줍니다.
 
-1. Identity → Domains → (Default) → Dynamic groups → 생성: `noticestore-backup`
-   - 규칙: `ALL {instance.id = '<인스턴스 OCID>'}`
-2. Identity → Policies → 인스턴스가 속한 compartment에 정책 생성:
+인스턴스 OCID, 리전, 컴파트먼트 OCID는 서버에서 확인할 수 있습니다.
 
-```text
-Allow dynamic-group 'Default'/'noticestore-backup' to read buckets in compartment <compartment 이름> where target.bucket.name = 'noticestore-db-backups'
-Allow dynamic-group 'Default'/'noticestore-backup' to manage objects in compartment <compartment 이름> where target.bucket.name = 'noticestore-db-backups'
+```bash
+curl -s -H "Authorization: Bearer Oracle" http://169.254.169.254/opc/v2/instance/ \
+  | grep -E '"(id|canonicalRegionName|compartmentId)"'
 ```
 
-compartment를 따로 만들지 않았다면 `in tenancy`를 씁니다.
+1. ID & 보안 → 도메인 → 컴파트먼트 필터를 **루트 컴파트먼트**로 바꾼 뒤 **Default** 도메인 → 동적 그룹 → 생성
+   - 이름: `noticestore-backup`
+   - 규칙: `ALL {instance.id = '<인스턴스 OCID>'}`
+   - `Default` 도메인은 루트 컴파트먼트에만 있으므로, 다른 컴파트먼트가 선택돼 있으면 목록이 비어 보입니다. 새 도메인을 만들지 않습니다.
+2. ID & 보안 → 정책 → 컴파트먼트를 **루트**로 바꾼 뒤 정책 생성(수동 편집기):
+
+```text
+Allow dynamic-group 'Default'/'noticestore-backup' to read buckets in tenancy where target.bucket.name = 'noticestore-db-backups'
+Allow dynamic-group 'Default'/'noticestore-backup' to manage objects in tenancy where target.bucket.name = 'noticestore-db-backups'
+```
+
+버킷 이름 조건이 있으므로 권한은 이 버킷 하나로 제한되고, 버킷을 만들거나 지우는 권한은 주지 않습니다. 정책 반영에는 1~2분 걸릴 수 있습니다. OCI는 권한이 없을 때도 404로 응답하므로, rclone이 `directory not found`를 내면 먼저 동적 그룹과 정책을 확인합니다.
 
 ### 3. rclone
 
@@ -72,16 +81,19 @@ sudo -v ; curl https://rclone.org/install.sh | sudo bash
 rclone version
 ```
 
-cron은 root로 돌리므로 root의 설정 파일 `/root/.config/rclone/rclone.conf`에 리모트를 추가합니다.
+cron은 root로 돌리므로 root의 설정 파일 `/root/.config/rclone/rclone.conf`에 리모트를 추가합니다. `sudo` 없이 `~/.config/rclone/`에 만들면 `/home/ubuntu` 아래에 생겨서 `sudo rclone`이 읽지 못합니다.
 
 ```ini
 [oci-backup]
 type = oracleobjectstorage
 provider = instance_principal_auth
 namespace = <Namespace>
-compartment = <compartment OCID>
+compartment = <버킷 컴파트먼트의 OCID: ocid1.compartment.oc1..로 시작, 이름 아님>
 region = <리전, 예: ap-chuncheon-1>
+no_check_bucket = true
 ```
+
+`no_check_bucket = true`가 없으면 rclone이 업로드 전에 버킷을 새로 만들려고 시도합니다. 인스턴스에는 버킷 생성 권한이 없으므로(주지 않는 것이 맞음) 업로드가 실패합니다.
 
 ```bash
 sudo rclone lsf oci-backup:noticestore-db-backups   # 오류 없이 끝나면(빈 출력) 권한 정상
