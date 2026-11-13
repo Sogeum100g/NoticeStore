@@ -86,7 +86,7 @@ celery_app.conf.beat_schedule = {
     # 1. 기존 크롤링 작업
     'scrape-subscribed-sites-3-times-a-day': {
         'task': 'celery_app.dispatch_all_sites',
-        'schedule': crontab(hour='8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18', minute='14'),
+        'schedule': crontab(hour='8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23', minute='14'),
         'options': {
             'queue': CRAWL_QUEUE,
             'routing_key': CRAWL_QUEUE,
