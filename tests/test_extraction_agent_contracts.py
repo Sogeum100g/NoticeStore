@@ -6,6 +6,7 @@ from pydantic import ValidationError
 
 from dataController.scraper.extraction_agent_contracts import (
     ExtractorRuleV1,
+    HtmlFieldRule,
     ResultEvaluationV1,
     ResultEvaluationV2,
     SourceViewCandidateV1,
@@ -23,6 +24,15 @@ FIXTURE_DIR = Path(__file__).parent / "fixtures"
 
 
 class ExtractorRuleContractTests(unittest.TestCase):
+    def test_openai_schema_uses_supported_any_of_instead_of_one_of(self):
+        schema = extractor_rule_json_schema()
+        encoded = json.dumps(schema, ensure_ascii=False)
+
+        self.assertIn('"anyOf"', encoded)
+        self.assertNotIn('"oneOf"', encoded)
+        self.assertNotIn('"maxProperties"', encoded)
+        self.assertNotIn('"additionalProperties": {', encoded)
+
     def test_view_selection_contract_rejects_low_confidence_and_duplicates(self):
         candidate = SourceViewCandidateV1(
             strategy="navigation_preserving",
@@ -91,6 +101,18 @@ class ExtractorRuleContractTests(unittest.TestCase):
 
         self.assertEqual(rule.source_type, "html")
         self.assertEqual(rule.fields.published_at.attribute, "title")
+
+    def test_allows_selector_that_excludes_javascript_links(self):
+        rule = HtmlFieldRule.model_validate(
+            {
+                "kind": "html",
+                "selector": "a[href]:not([href^='javascript:'])",
+                "source": "attribute",
+                "attribute": "href",
+            }
+        )
+
+        self.assertIn("javascript:", rule.selector)
 
     def test_rejects_generated_wrapper_id_but_keeps_stable_numeric_id(self):
         base_rule = {

@@ -1,7 +1,10 @@
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from dataController.scraper.extraction_agent_client import StructuredAgentResponse
+from dataController.scraper.extraction_agent_client import (
+    StructuredAgentCallError,
+    StructuredAgentResponse,
+)
 from dataController.scraper.extraction_agent_contracts import (
     ExtractorRuleV1,
     ResultEvaluationV2,
@@ -498,6 +501,126 @@ class ExtractionAgentOrchestratorTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertTrue(result.diagnostics["source_view_recovered"])
 
+    async def test_truncated_html_retries_with_best_record_region(self):
+        oversized = "관련 콘텐츠 " * 3000
+        notices = "".join(
+            f'<li><a href="/notice/{index}"><h2>{index}번째 공지</h2></a>'
+            f'<time>2026-08-{index:02d}</time></li>'
+            for index in range(1, 11)
+        )
+        raw_html = f"""
+        <main>
+          <ul class="notices">{notices}</ul>
+          <ul class="related">
+            <li><a href="/related/2">{oversized}</a></li>
+            <li><a href="/related/1">{oversized}</a></li>
+          </ul>
+        </main>
+        """
+        generator = AsyncMock(side_effect=RuntimeError("invalid rule response"))
+        with patch(
+            "dataController.scraper.extraction_agent_orchestrator."
+            "generate_extractor_rule",
+            new=generator,
+        ):
+            result = await activate_candidate_rule(
+                raw_html,
+                source_type="html",
+                target_url="https://example.com/notices",
+                source_url="https://example.com/notices",
+                semantic_record_count=2,
+            )
+
+        generated_sample = generator.await_args.kwargs["sample"]
+        self.assertEqual(generated_sample.strategy, "record_region_preserving")
+        self.assertEqual(
+            [
+                attempt["strategy"]
+                for attempt in result.diagnostics["source_view_attempts"]
+            ],
+            ["default_structure_sampler", "record_region_preserving"],
+        )
+        self.assertTrue(result.diagnostics["source_view_recovered"])
+
+    async def test_ambiguous_high_loss_view_prefers_focused_record_region(self):
+        samples = {
+            "default_structure_sampler": StructureSample(
+                "html",
+                {
+                    "record_groups": [
+                        {"detected_record_count": 13, "records": [{"html": "<li><a href='/1'>공지</a></li>"}]},
+                        {"detected_record_count": 6, "records": [{"html": "<li><a href='/menu'>메뉴</a></li>"}]},
+                    ],
+                    "fallback_html": None,
+                },
+                {"html-group-0"},
+                False,
+                "default_structure_sampler",
+            ),
+            "record_region_preserving": StructureSample(
+                "html",
+                {
+                    "record_groups": [
+                        {"detected_record_count": 13, "records": [{"html": "<li><a href='/1'>공지</a></li>"}]},
+                    ],
+                    "fallback_html": None,
+                },
+                {"html-group-0"},
+                False,
+                "record_region_preserving",
+            ),
+        }
+        raw = SourceEvidenceProfile(
+            source_type="html",
+            record_candidate_count=13,
+            navigation_evidence_count=100,
+        )
+        attempts = {
+            strategy: SourceViewAttempt(
+                strategy=strategy,
+                payload_hash=("a" if strategy.startswith("default") else "b") * 64,
+                raw_evidence=raw,
+                view_evidence=SourceEvidenceProfile(
+                    source_type="html",
+                    record_candidate_count=13,
+                    navigation_evidence_count=10,
+                ),
+                validation=SourceViewValidation(
+                    state=SourceViewState.READY,
+                    reason_codes=[],
+                    evidence_loss={"records": 0.0, "navigation": 0.9, "titles": 0.0, "dates": 0.0},
+                ),
+            )
+            for strategy in samples
+        }
+        generator = AsyncMock(side_effect=RuntimeError("invalid rule response"))
+        with (
+            patch(
+                "dataController.scraper.extraction_agent_orchestrator.sample_source_structure",
+                side_effect=lambda raw, source_type, strategy: samples[strategy],
+            ),
+            patch(
+                "dataController.scraper.extraction_agent_orchestrator.diagnose_source_view",
+                side_effect=lambda raw, sample, source_type, strategy: attempts[strategy],
+            ),
+            patch(
+                "dataController.scraper.extraction_agent_orchestrator.generate_extractor_rule",
+                new=generator,
+            ),
+        ):
+            await activate_candidate_rule(
+                "<html></html>",
+                source_type="html",
+                target_url="https://example.com/notices",
+                source_url="https://example.com/notices",
+                semantic_record_count=13,
+            )
+
+        self.assertEqual(
+            generator.await_args.kwargs["sample"].strategy,
+            "record_region_preserving",
+        )
+
     async def test_rule_generation_failure_preserves_rule_retry_diagnostics(self):
         with patch(
             "dataController.scraper.extraction_agent_orchestrator."
@@ -521,6 +644,43 @@ class ExtractionAgentOrchestratorTests(unittest.IsolatedAsyncioTestCase):
             result.diagnostics["source_view_attempt"]["strategy"],
             "default_structure_sampler",
         )
+
+    async def test_rule_generation_contract_failure_preserves_billable_usage(self):
+        error = StructuredAgentCallError(
+            "invalid structured response",
+            usage={
+                "provider": "openai",
+                "model": "gpt-4.1-mini",
+                "input_tokens": 123,
+                "output_tokens": 17,
+                "thought_tokens": 0,
+                "cost": 0.10314,
+                "status": "failed",
+                "error_type": "ValidationError",
+            },
+        )
+        with patch(
+            "dataController.scraper.extraction_agent_orchestrator."
+            "generate_extractor_rule",
+            new=AsyncMock(side_effect=error),
+        ):
+            result = await activate_candidate_rule(
+                RAW_JSON,
+                source_type="json",
+                target_url="https://example.com/notices",
+                source_url="https://example.com/notices.json",
+                semantic_record_count=2,
+            )
+
+        failed = next(
+            item
+            for item in result.usage_by_stage
+            if item["stage"] == "rule_extractor"
+        )
+        self.assertEqual(failed["provider"], "openai")
+        self.assertEqual(failed["input_tokens"], 123)
+        self.assertEqual(failed["output_tokens"], 17)
+        self.assertEqual(failed["status"], "failed")
 
     async def test_truncated_source_view_preserves_reparse_diagnostics(self):
         truncated_sample = StructureSample(
@@ -644,6 +804,12 @@ class ExtractionAgentOrchestratorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.rule_origin, "rule_extractor")
         generate_mock.assert_awaited_once()
         evaluate_mock.assert_awaited_once()
+        retry_feedback = generate_mock.await_args.kwargs["retry_feedback"]
+        self.assertTrue(retry_feedback["prior_rule_rejected"])
+        self.assertIn(
+            "NO_EXTRACTED_RECORDS",
+            retry_feedback["hard_gate_reason_codes"],
+        )
         self.assertEqual(
             [item["stage"] for item in result.usage_by_stage],
             ["structure_sampler", "rule_extractor", "result_evaluator"],
