@@ -11,7 +11,7 @@ class FavoriteProvider with ChangeNotifier {
   // --- Getters ---
   List<FavoriteFolder> get folders => _folders;
   bool get isLoading => _isLoading;
-  
+
   final FavoriteService _favoriteService = FavoriteService();
 
   // --- 내부 유틸리티: ID로 폴더 찾기 ---
