@@ -21,6 +21,7 @@ from dataController.scraper.extraction.contracts import (
 
 SourceViewStrategy = Literal[
     "default_structure_sampler",
+    "record_region_preserving",
     "navigation_preserving",
     "table_region_preserving",
 ]
@@ -103,9 +104,25 @@ class ResultEvaluationV1(_AgentContract):
     """Binary activation decision. Low confidence must fail closed."""
 
     version: Literal[1]
-    decision: Literal["pass", "fail"]
-    confidence: float = Field(ge=0.0, le=1.0)
-    reason_codes: List[ResultReasonCode] = Field(default_factory=list, max_length=8)
+    decision: Literal["pass", "fail"] = Field(
+        description=(
+            "pass는 모든 검증을 통과했을 때만 사용하고, 하나라도 실패 사유가 "
+            "있거나 애매하면 fail을 사용합니다."
+        )
+    )
+    confidence: float = Field(
+        ge=0.0,
+        le=1.0,
+        description="pass일 때는 반드시 0.8 이상이어야 합니다.",
+    )
+    reason_codes: List[ResultReasonCode] = Field(
+        default_factory=list,
+        max_length=8,
+        description=(
+            "decision=pass이면 반드시 빈 배열이고, decision=fail이면 반드시 "
+            "하나 이상의 실패 코드를 포함합니다."
+        ),
+    )
     affected_fields: List[FieldName] = Field(default_factory=list, max_length=5)
     reason: str = Field(min_length=1, max_length=1000)
 

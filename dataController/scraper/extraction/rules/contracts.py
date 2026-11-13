@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import Annotated, Dict, List, Literal, Optional, Union
+from typing import Dict, List, Literal, Optional, Union
 
 import soupsieve
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -63,7 +63,11 @@ class HtmlFieldRule(_StrictContract):
     @classmethod
     def validate_selector(cls, value: str) -> str:
         compact = value.strip()
-        if not compact or "\x00" in compact or "javascript:" in compact.casefold():
+        # A CSS attribute predicate may safely mention the literal
+        # ``javascript:`` to exclude such links. Selectors are parsed by
+        # soupsieve and never executed; extracted URL values remain subject to
+        # the hard gate.
+        if not compact or "\x00" in compact:
             raise ValueError("안전하지 않은 CSS selector입니다.")
         if selector_uses_volatile_html_id(compact):
             raise ValueError(
@@ -120,6 +124,27 @@ class HtmlFieldRule(_StrictContract):
         return self
 
 
+class JsonTemplateField(_StrictContract):
+    name: str = Field(min_length=1, max_length=80)
+    path: str = Field(min_length=1, max_length=500, pattern=_JSON_PATH_RE.pattern)
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        compact = value.strip()
+        if not _TEMPLATE_FIELD_RE.fullmatch(compact):
+            raise ValueError("템플릿 필드 이름이 올바르지 않습니다.")
+        return compact
+
+    @field_validator("path")
+    @classmethod
+    def validate_path(cls, value: str) -> str:
+        compact = value.strip()
+        if not _JSON_PATH_RE.fullmatch(compact):
+            raise ValueError("허용된 단순 JSON path 형식이 아닙니다.")
+        return compact
+
+
 class JsonFieldRule(_StrictContract):
     kind: Literal["json"]
     path: Optional[str] = Field(
@@ -129,7 +154,10 @@ class JsonFieldRule(_StrictContract):
         pattern=_JSON_PATH_RE.pattern,
     )
     template: Optional[str] = Field(default=None, min_length=1, max_length=2000)
-    template_fields: Dict[str, str] = Field(default_factory=dict, max_length=8)
+    template_fields: List[JsonTemplateField] = Field(
+        default_factory=list,
+        max_length=8,
+    )
     transforms: List[TransformName] = Field(default_factory=list, max_length=4)
 
     @field_validator("path")
@@ -159,16 +187,17 @@ class JsonFieldRule(_StrictContract):
             raise ValueError("허용되지 않은 JSON 템플릿 문법입니다.")
         return compact
 
-    @field_validator("template_fields")
+    @field_validator("template_fields", mode="before")
     @classmethod
-    def validate_template_fields(cls, values: Dict[str, str]) -> Dict[str, str]:
-        normalized: Dict[str, str] = {}
-        for name, path in values.items():
-            compact_name = name.strip()
-            if not _TEMPLATE_FIELD_RE.fullmatch(compact_name):
-                raise ValueError("템플릿 필드 이름이 올바르지 않습니다.")
-            normalized[compact_name] = cls.validate_path(path) or ""
-        return normalized
+    def normalize_legacy_template_fields(cls, values: object) -> object:
+        # Persisted rules historically used an arbitrary-key object. Continue
+        # accepting it while exposing a fixed-shape array to Structured Outputs.
+        if isinstance(values, dict):
+            return [
+                {"name": name, "path": path}
+                for name, path in values.items()
+            ]
+        return values
 
     @model_validator(mode="after")
     def validate_value_source(self) -> "JsonFieldRule":
@@ -180,15 +209,18 @@ class JsonFieldRule(_StrictContract):
         if self.template is None or not self.template_fields:
             raise ValueError("JSON 필드에는 path 또는 template이 필요합니다.")
         placeholders = set(_TEMPLATE_PLACEHOLDER_RE.findall(self.template))
-        if placeholders != set(self.template_fields):
+        field_names = {field.name for field in self.template_fields}
+        if len(field_names) != len(self.template_fields):
+            raise ValueError("템플릿 필드 이름은 중복될 수 없습니다.")
+        if placeholders != field_names:
             raise ValueError("템플릿 placeholder와 template_fields가 일치해야 합니다.")
         return self
 
 
-FieldRule = Annotated[
-    Union[HtmlFieldRule, JsonFieldRule],
-    Field(discriminator="kind"),
-]
+# OpenAI Structured Outputs accepts ``anyOf`` but not the ``oneOf`` emitted by
+# Pydantic discriminated unions. The literal ``kind`` fields still make this
+# union unambiguous during validation while producing an API-compatible schema.
+FieldRule = Union[HtmlFieldRule, JsonFieldRule]
 
 
 class ExtractedFieldRules(_StrictContract):

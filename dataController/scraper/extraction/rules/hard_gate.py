@@ -198,15 +198,42 @@ def validate_rule_execution(
             field_name,
         )
         candidate_coverage = _field_coverage(execution.notices, field_name)
+        # external_id is an internal identity optimization. A complete stable
+        # detail URL is already the repository's documented fallback identity,
+        # so omitting a redundant ID must not reject an otherwise equivalent
+        # extraction rule.
+        if field_name == "external_id":
+            baseline_detail_coverage = _field_coverage(
+                baseline_notices or [],
+                "detail_url",
+            )
+            candidate_detail_coverage = _field_coverage(
+                execution.notices,
+                "detail_url",
+            )
+            if (
+                candidate_detail_coverage >= baseline_detail_coverage
+                - policy.max_field_coverage_drop
+            ):
+                continue
         if (
             baseline_values >= policy.min_baseline_field_count
             and baseline_coverage >= policy.min_baseline_field_coverage
             and baseline_coverage - candidate_coverage
             > policy.max_field_coverage_drop
         ):
-            reasons.append(
+            reason_code = (
                 f"FIELD_COVERAGE_REGRESSION_{field_name.upper()}"
             )
+            # Author is useful display metadata, but it is not part of notice
+            # identity and many sources legitimately omit it.  A generated
+            # rule must not be discarded solely because this optional field
+            # regressed.  Keep the signal for the semantic evaluator, which
+            # can still reject a visibly incorrect extraction.
+            if field_name == "author":
+                semantic_diagnostics.append(reason_code)
+            else:
+                reasons.append(reason_code)
 
     return HardGateResult(
         passed=not reasons,

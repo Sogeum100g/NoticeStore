@@ -40,17 +40,20 @@ from dataController.scraper.views.contracts import (
 MAX_SOURCE_VIEW_ATTEMPTS = 3
 _SOURCE_VIEW_STRATEGY_PRIORITY = {
     "default_structure_sampler": 0,
-    "navigation_preserving": 1,
-    "table_region_preserving": 2,
+    "record_region_preserving": 1,
+    "navigation_preserving": 2,
+    "table_region_preserving": 3,
 }
 
 
 def _source_view_quality(
     sample: StructureSample,
     attempt: SourceViewAttempt,
-) -> tuple[int, float, bool]:
+) -> tuple[int, float, int, float, bool]:
     return (
         len(attempt.validation.reason_codes),
+        attempt.validation.evidence_loss.get("records", 0.0),
+        len(sample.payload.get("record_groups") or []),
         sum(attempt.validation.evidence_loss.values()),
         sample.truncated,
     )
@@ -132,6 +135,22 @@ async def activate_candidate_rule(
     generation_failure_code = "RULE_GENERATION_FAILED"
     generated = rule_based_candidate is None
     rule_origin = "rule_extractor" if generated else "rule_based"
+    retry_feedback: Optional[Dict[str, Any]] = None
+
+    def record_provider_failure(stage: str, exc: Exception) -> bool:
+        usage = getattr(exc, "usage", None)
+        if not usage:
+            return False
+        usage_by_stage.append(
+            {
+                "stage": stage,
+                **usage,
+                "status": "failed",
+                "error_type": usage.get("error_type") or type(exc).__name__,
+                "error": usage.get("error") or str(exc)[:500],
+            }
+        )
+        return True
 
     async def generated_rule() -> ExtractorRuleV1:
         nonlocal sample, source_view_attempt, generation_failure_code
@@ -198,10 +217,31 @@ async def activate_candidate_rule(
                     }
                 )
                 if (
-                    candidate_attempt.validation.state == SourceViewState.READY
-                    and not pending_strategies
+                    source_type == "html"
+                    and "VIEW_TRUNCATED"
+                    in candidate_attempt.validation.reason_codes
+                    and "record_region_preserving" not in seen_strategies
                 ):
-                    break
+                    pending_strategies.append("record_region_preserving")
+                    seen_strategies.add("record_region_preserving")
+                if (
+                    source_type == "html"
+                    and strategy == "default_structure_sampler"
+                    and len(candidate_sample.payload.get("record_groups") or []) > 1
+                    and (
+                        candidate_attempt.validation.evidence_loss.get(
+                            "titles", 0.0
+                        )
+                        >= 0.8
+                        or candidate_attempt.validation.evidence_loss.get(
+                            "navigation", 0.0
+                        )
+                        >= 0.8
+                    )
+                    and "record_region_preserving" not in seen_strategies
+                ):
+                    pending_strategies.append("record_region_preserving")
+                    seen_strategies.add("record_region_preserving")
                 if (
                     source_type == "html"
                     and "NAVIGATION_EVIDENCE_LOST"
@@ -219,6 +259,11 @@ async def activate_candidate_rule(
                 ):
                     pending_strategies.append("table_region_preserving")
                     seen_strategies.add("table_region_preserving")
+                if (
+                    candidate_attempt.validation.state == SourceViewState.READY
+                    and not pending_strategies
+                ):
+                    break
 
             if not sampled_candidates:
                 generation_failure_code = "STRUCTURE_SAMPLE_EMPTY"
@@ -274,18 +319,19 @@ async def activate_candidate_rule(
                     )
                     source_view_selection_mode = "ai_tiebreak"
                 except Exception as exc:
-                    usage_by_stage.append(
-                        {
-                            "stage": "view_selector",
-                            "provider": "local",
-                            "input_tokens": 0,
-                            "output_tokens": 0,
-                            "cost": 0.0,
-                            "status": "failed",
-                            "error_type": type(exc).__name__,
-                            "error": str(exc)[:500],
-                        }
-                    )
+                    if not record_provider_failure("view_selector", exc):
+                        usage_by_stage.append(
+                            {
+                                "stage": "view_selector",
+                                "provider": "local",
+                                "input_tokens": 0,
+                                "output_tokens": 0,
+                                "cost": 0.0,
+                                "status": "failed",
+                                "error_type": type(exc).__name__,
+                                "error": str(exc)[:500],
+                            }
+                        )
                     source_view_selection_mode = "deterministic_fallback"
             else:
                 source_view_selection_mode = "deterministic"
@@ -322,11 +368,16 @@ async def activate_candidate_rule(
                     "증거가 보존되지 않았습니다."
                 )
         generation_failure_code = "RULE_GENERATION_FAILED"
-        response = await generate_extractor_rule(
-            target_url=target_url,
-            source_url=source_url,
-            sample=sample,
-        )
+        try:
+            response = await generate_extractor_rule(
+                target_url=target_url,
+                source_url=source_url,
+                sample=sample,
+                retry_feedback=retry_feedback,
+            )
+        except Exception as exc:
+            record_provider_failure("rule_extractor", exc)
+            raise
         usage_by_stage.append(
             {"stage": response.stage, **response.usage}
         )
@@ -433,6 +484,7 @@ async def activate_candidate_rule(
                 )
                 evaluation = evaluation_response.value
             except Exception as exc:
+                record_provider_failure("result_evaluator", exc)
                 return RuleActivationResult(
                     status="failed",
                     rule_origin=rule_origin,
@@ -505,6 +557,28 @@ async def activate_candidate_rule(
                 ),
             )
 
+        baseline = baseline_notices or []
+        retry_feedback = {
+            "prior_rule_rejected": True,
+            "hard_gate_reason_codes": hard_gate.reason_codes,
+            "semantic_diagnostic_codes": hard_gate.semantic_diagnostic_codes,
+            "baseline_record_count": len(baseline),
+            "prior_extracted_record_count": len(execution.notices),
+            "baseline_field_coverage": {
+                field_name: (
+                    sum(bool(item.get(field_name)) for item in baseline)
+                    / len(baseline)
+                    if baseline
+                    else 0.0
+                )
+                for field_name in (
+                    "author",
+                    "published_at",
+                    "detail_url",
+                    "external_id",
+                )
+            },
+        }
         try:
             candidate = await generated_rule()
         except Exception as exc:

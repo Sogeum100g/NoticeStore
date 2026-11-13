@@ -149,14 +149,17 @@ def _select_json_field(record: Dict[str, Any], rule: JsonFieldRule) -> Any:
         return _json_at_path(record, rule.path or "$")
 
     rendered = rule.template
-    for name, path in rule.template_fields.items():
-        value = _json_at_path(record, path)
+    for template_field in rule.template_fields:
+        value = _json_at_path(record, template_field.path)
         if value is None or isinstance(value, (dict, list, tuple, set)):
             return None
         compact = str(value).strip()
         if not compact:
             return None
-        rendered = rendered.replace(f"{{{name}}}", quote(compact, safe=""))
+        rendered = rendered.replace(
+            f"{{{template_field.name}}}",
+            quote(compact, safe=""),
+        )
     return rendered
 
 
