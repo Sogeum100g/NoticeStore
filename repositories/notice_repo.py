@@ -312,6 +312,54 @@ def select_api_by_site_id(site_id: int) -> Optional[Dict[str, Any]]:
         conn.close()
 
 
+def select_extractor_templates_for_endpoint(
+    api_url: str,
+    method_type: str,
+    *,
+    exclude_site_id: Optional[int] = None,
+    limit: int = 10,
+) -> List[Dict[str, Any]]:
+    """Return successful extractor configs without reusing request credentials.
+
+    Endpoint templates are only hints. The caller must compare payload
+    structure, and the extraction pipeline re-executes the config against the
+    newly validated response before accepting it.
+    """
+    conn = get_db_connection()
+    if not conn:
+        return []
+    try:
+        bounded_limit = min(max(int(limit), 1), 50)
+        with conn.cursor(row_factory=dict_row) as cur:
+            cur.execute(
+                """
+                SELECT site_id, api_url, method_type, payload,
+                       extractor_config, schema_hash, extractor_confidence
+                FROM api
+                WHERE api_url = %s
+                  AND UPPER(method_type) = UPPER(%s)
+                  AND extractor_config IS NOT NULL
+                  AND processing_status = 'success'
+                  AND (%s::integer IS NULL OR site_id <> %s)
+                ORDER BY scraped_at DESC NULLS LAST, api_id DESC
+                LIMIT %s;
+                """,
+                (
+                    api_url,
+                    method_type,
+                    exclude_site_id,
+                    exclude_site_id,
+                    bounded_limit,
+                ),
+            )
+            return cur.fetchall()
+    except Exception:
+        # Template lookup is optional; normal extraction remains available.
+        return []
+    finally:
+        conn.close()
+
+
 def select_dcinside_rule_templates(exclude_site_id: Optional[int] = None) -> List[Dict[str, Any]]:
     """Return approved list rules only, without another site's request credentials."""
     conn = get_db_connection()
@@ -523,6 +571,119 @@ def update_api_extractor(
     except Exception as exc:
         print(f"❌ API 추출 규칙 업데이트 에러: {exc}")
         conn.rollback()
+    finally:
+        conn.close()
+
+
+def claim_html_extractor_upgrade_recovery(
+    api_url: str,
+    *,
+    site_id: int,
+    target_version: int,
+) -> bool:
+    """Claim one retry-exhausted recovery attempt for an extractor version."""
+    conn = get_db_connection()
+    if not conn:
+        return False
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                UPDATE api
+                SET extractor_config = jsonb_set(
+                        extractor_config,
+                        '{retry_recovery_version}',
+                        to_jsonb(%s::integer),
+                        true
+                    )
+                WHERE site_id = %s
+                  AND api_url = %s
+                  AND processing_status = 'failed'
+                  AND retry_count >= 3
+                  AND extractor_config->>'source_type' = 'html'
+                  AND COALESCE(
+                        CASE
+                            WHEN extractor_config->>'version' ~ '^[0-9]+$'
+                            THEN (extractor_config->>'version')::integer
+                            ELSE 0
+                        END,
+                        0
+                      ) < %s
+                  AND COALESCE(
+                        CASE
+                            WHEN extractor_config->>'retry_recovery_version' ~ '^[0-9]+$'
+                            THEN (extractor_config->>'retry_recovery_version')::integer
+                            ELSE 0
+                        END,
+                        0
+                      ) < %s
+                RETURNING api_id;
+                """,
+                (
+                    target_version,
+                    site_id,
+                    api_url,
+                    target_version,
+                    target_version,
+                ),
+            )
+            claimed = cur.fetchone() is not None
+            conn.commit()
+            return claimed
+    except Exception as exc:
+        print(f"❌ HTML 추출 규칙 업그레이드 복구 claim 에러: {exc}")
+        conn.rollback()
+        return False
+    finally:
+        conn.close()
+
+
+def update_single_page_baseline(
+    api_url: str,
+    *,
+    site_id: Optional[int] = None,
+    source_hash: str,
+    extractor_config: Dict[str, Any],
+) -> bool:
+    """Advance a suppressed singleton-page edit without creating a notice."""
+    conn = get_db_connection()
+    if not conn:
+        return False
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                UPDATE api
+                SET extractor_config = %s,
+                    last_hash = %s,
+                    last_observed_hash = %s,
+                    last_processed_hash = %s,
+                    processing_status = 'success',
+                    retry_count = 0,
+                    next_retry_at = NULL,
+                    last_error = NULL,
+                    scraped_at = NOW()
+                WHERE api_url = %s
+                  AND (%s::integer IS NULL OR site_id = %s)
+                RETURNING api_id;
+                """,
+                (
+                    Jsonb(extractor_config),
+                    source_hash,
+                    source_hash,
+                    source_hash,
+                    api_url,
+                    site_id,
+                    site_id,
+                ),
+            )
+            updated = cur.fetchone() is not None
+            conn.commit()
+            return updated
+    except Exception as exc:
+        print(f"❌ 단일 페이지 비교 기준 업데이트 에러: {exc}")
+        conn.rollback()
+        return False
     finally:
         conn.close()
 

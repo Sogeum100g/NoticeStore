@@ -36,6 +36,12 @@ from dataController.scraper.extraction.deterministic import (
     HTML_EXTRACTOR_CONFIG_VERSION,
     extract_notices_deterministically,
 )
+from dataController.scraper.extraction.single_page import (
+    DEFAULT_SIMILARITY_THRESHOLD,
+    analyze_single_page_update,
+    compare_single_page_content,
+    extract_single_page_update,
+)
 from dataController.scraper.extraction.rules.active_config import (
     DETAIL_URL_BASE_VERSION,
     JSON_DATE_ROLE_VERSION,
@@ -250,6 +256,25 @@ async def _extract_with_agent_pipeline(
         extractor_config=legacy_config,
     )
 
+    if (
+        api.get("_reused_extractor_template")
+        and deterministic.status == "success"
+    ):
+        api["_rule_activation"] = {
+            "status": "reused",
+            "reason": (
+                "동일 endpoint, method, payload 구조에서 성공한 추출 설정을 "
+                "현재 응답에 재실행해 검증했습니다."
+            ),
+        }
+        logger.info(
+            "✅ 기존 endpoint 추출 설정 재실행 성공 "
+            "(source_site_id=%s, count=%d)",
+            api.get("_extractor_template_site_id"),
+            len(deterministic.notices),
+        )
+        return deterministic
+
     # The feature flag makes rollout reversible. Once an active envelope exists,
     # it is always reused above even if the flag is later disabled.
     if not _extraction_agent_enabled(api):
@@ -373,11 +398,17 @@ def _refresh_html_extractor_decision(
     api: Dict[str, Any],
 ) -> str:
     config = api.get("extractor_config") or {}
+    stored_version = int(config.get("version") or 0)
+    recovery_version = int(config.get("retry_recovery_version") or 0)
     if (
-        decision == "unchanged"
+        decision in {"unchanged", "retry_exhausted"}
         and not is_active_rule_config(config)
         and config.get("source_type") == "html"
-        and int(config.get("version") or 0) < HTML_EXTRACTOR_CONFIG_VERSION
+        and stored_version < HTML_EXTRACTOR_CONFIG_VERSION
+        and (
+            decision != "retry_exhausted"
+            or recovery_version < HTML_EXTRACTOR_CONFIG_VERSION
+        )
     ):
         logger.info(
             "🔄 HTML 추출기 규칙 업그레이드 감지 (v%s -> v%s). "
@@ -387,6 +418,36 @@ def _refresh_html_extractor_decision(
         )
         return "process"
     return decision
+
+
+def _claim_html_extractor_upgrade_recovery(
+    decision: str,
+    api: Dict[str, Any],
+    *,
+    api_url: str,
+    site_id: int,
+) -> str:
+    refreshed_decision = _refresh_html_extractor_decision(decision, api)
+    if decision != "retry_exhausted" or refreshed_decision != "process":
+        return refreshed_decision
+
+    claimed = notice_repo.claim_html_extractor_upgrade_recovery(
+        api_url,
+        site_id=site_id,
+        target_version=HTML_EXTRACTOR_CONFIG_VERSION,
+    )
+    if not claimed:
+        return decision
+
+    config = dict(api.get("extractor_config") or {})
+    config["retry_recovery_version"] = HTML_EXTRACTOR_CONFIG_VERSION
+    api["extractor_config"] = config
+    logger.info(
+        "🔄 소진된 HTML 추출 재시도를 규칙 업그레이드로 1회 복구합니다 "
+        "(target_version=v%s).",
+        HTML_EXTRACTOR_CONFIG_VERSION,
+    )
+    return "process"
 
 
 def _refresh_detail_url_base_decision(
@@ -996,15 +1057,91 @@ async def run_full_scrape(
 
     source_views = build_html_source_views(response_text, "lxml")
     api["_source_view_metrics"] = source_views.metrics()
-    new_hash = source_views.analysis_hash
+    single_page_mode = bool(
+        api.get("is_single_page_update")
+        or (api.get("extractor_config") or {}).get("source_type")
+        == "single_page"
+    )
+    single_page_snapshot = (
+        analyze_single_page_update(
+            source_views.raw_html,
+            base_url=response_source_url,
+        )
+        if single_page_mode
+        else None
+    )
+    new_hash = (
+        single_page_snapshot.content_hash
+        if single_page_snapshot is not None
+        else source_views.analysis_hash
+    )
+    stored_single_page_config = api.get("extractor_config") or {}
+    previous_single_page_content = str(
+        stored_single_page_config.get("baseline_content") or ""
+    )
+    if (
+        single_page_snapshot is not None
+        and previous_single_page_content
+        and not pending_subscription_snapshot
+        and stored_single_page_config.get("baseline_content_hash")
+        != single_page_snapshot.content_hash
+    ):
+        try:
+            similarity_threshold = float(
+                stored_single_page_config.get("similarity_threshold")
+                or DEFAULT_SIMILARITY_THRESHOLD
+            )
+        except (TypeError, ValueError):
+            similarity_threshold = DEFAULT_SIMILARITY_THRESHOLD
+        change_decision = compare_single_page_content(
+            previous_single_page_content,
+            single_page_snapshot.normalized_content,
+            similarity_threshold=similarity_threshold,
+        )
+        if not change_decision.should_notify:
+            updated_config = {
+                **stored_single_page_config,
+                "similarity_threshold": similarity_threshold,
+                "baseline_content": single_page_snapshot.normalized_content,
+                "baseline_content_hash": single_page_snapshot.content_hash,
+            }
+            baseline_updated = notice_repo.update_single_page_baseline(
+                api_url,
+                site_id=site_id,
+                source_hash=new_hash,
+                extractor_config=updated_config,
+            )
+            if baseline_updated:
+                api["extractor_config"] = updated_config
+                logger.info(
+                    "✅ 단일 페이지의 사소한 수정은 알림에서 제외합니다 "
+                    "(similarity=%.4f, threshold=%.4f)",
+                    change_decision.similarity,
+                    similarity_threshold,
+                )
+                recent_info = get_recent_info(url) or {}
+                notice_repo.finish_crawl_run(
+                    crawl_run_id,
+                    status="unchanged",
+                    observed_hash=new_hash,
+                    processed_hash=new_hash,
+                    extracted_notice_count=0,
+                )
+                notice_repo.activate_site_after_successful_sync(site_id)
+                return format_response(recent_info, status="unchanged")
+            logger.warning(
+                "단일 페이지 비교 기준 저장에 실패하여 변경 알림을 억제하지 않습니다."
+            )
     observation_decision = decide_observation(new_hash, processing_state)
     observation_decision = _refresh_notice_identity_decision(
         observation_decision,
         api,
     )
-    observation_decision = _refresh_html_extractor_decision(
+    observation_decision = _claim_html_extractor_upgrade_recovery(
         observation_decision,
         api,
+        api_url=api_url,
+        site_id=site_id,
     )
     observation_decision = _refresh_detail_url_base_decision(
         observation_decision,
@@ -1033,13 +1170,19 @@ async def run_full_scrape(
         )
         return format_response(recent_info, status=observation_decision)
 
-    deterministic = await _extract_with_agent_pipeline(
-        source_views.raw_html,
-        content_type=response_content_type or "text/html",
-        target_url=url,
-        source_url=response_source_url,
-        api=api,
-    )
+    if single_page_mode:
+        deterministic = extract_single_page_update(
+            source_views.raw_html,
+            base_url=response_source_url,
+        )
+    else:
+        deterministic = await _extract_with_agent_pipeline(
+            source_views.raw_html,
+            content_type=response_content_type or "text/html",
+            target_url=url,
+            source_url=response_source_url,
+            api=api,
+        )
     if deterministic.status in {"success", "valid_empty"}:
         logger.info(
             "✅ 결정론적 HTML 추출 성공 (status=%s, count=%d)",
