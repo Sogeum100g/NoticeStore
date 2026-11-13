@@ -3,8 +3,8 @@ import unittest
 
 from bs4 import BeautifulSoup
 
-from dataController.scraper.page_extractors import (
-    build_html_source_views,
+from dataController.scraper.views.page_views import build_html_source_views
+from dataController.scraper.views.embedded_data import (
     extract_embedded_json_data,
     extract_javascript_hydration_data,
 )

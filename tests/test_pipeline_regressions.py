@@ -5,16 +5,16 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
-from dataController.scraper.page_extractors import (
+from dataController.scraper.sites.youtube import (
     extract_yt_data,
-    get_text_hash,
     parse_youtube_community_data,
 )
-from dataController.scraper.processing_state import (
+from dataController.scraper.views.page_views import get_text_hash
+from dataController.scraper.pipeline.processing_state import (
     classify_processing_result,
     decide_observation,
 )
-from dataController.scraper.scrape_auto import (
+from dataController.scraper.pipeline.runner import (
     _apply_deterministic_result,
     _complete_notice_identity_upgrade,
     _extraction_coverage_diagnostics,
@@ -24,8 +24,8 @@ from dataController.scraper.scrape_auto import (
     _update_site_after_skipped_observation,
     run_full_scrape,
 )
-from dataController.scraper.active_rule_config import DETAIL_URL_BASE_VERSION
-from dataController.scraper.deterministic_extractor import ExtractionResult
+from dataController.scraper.extraction.rules.active_config import DETAIL_URL_BASE_VERSION
+from dataController.scraper.extraction.deterministic import ExtractionResult
 from dataController.selector.candidate_analyzer import analyze_candidate_body
 from dataController.selector.detect_api_auto import (
     _sync_validate_candidate,
@@ -459,7 +459,7 @@ class ProcessingStateRegressionTests(unittest.TestCase):
 
     def test_retry_exhausted_marks_site_failed_without_invalidating_access(self):
         with patch(
-            "dataController.scraper.scrape_auto.notice_repo."
+            "dataController.scraper.pipeline.runner.notice_repo."
             "update_site_crawl_state"
         ) as update_state:
             _update_site_after_skipped_observation(
@@ -481,7 +481,7 @@ class ProcessingStateRegressionTests(unittest.TestCase):
 
     def test_backoff_also_preserves_failed_collection_health(self):
         with patch(
-            "dataController.scraper.scrape_auto.notice_repo."
+            "dataController.scraper.pipeline.runner.notice_repo."
             "update_site_crawl_state"
         ) as update_state:
             _update_site_after_skipped_observation(
@@ -614,7 +614,7 @@ class ProcessingStateRegressionTests(unittest.TestCase):
             "extractor_confidence": 0.96,
         }
         with patch(
-            "dataController.scraper.scrape_auto.notice_repo.update_api_extractor"
+            "dataController.scraper.pipeline.runner.notice_repo.update_api_extractor"
         ) as update_extractor:
             _complete_notice_identity_upgrade(
                 api,
@@ -730,19 +730,19 @@ class RawHashCacheRegressionTests(unittest.IsolatedAsyncioTestCase):
     async def test_robots_result_does_not_prevent_candidate_discovery(self):
         with (
             patch(
-                "dataController.scraper.scrape_auto.expand_url",
+                "dataController.scraper.pipeline.runner.expand_url",
                 return_value="https://final.example/notices",
             ),
             patch(
-                "dataController.scraper.scrape_auto.is_crawling_allowed",
+                "dataController.scraper.pipeline.runner.is_crawling_allowed",
                 new=AsyncMock(return_value=False),
             ) as robots_check,
             patch(
-                "dataController.scraper.scrape_auto.find_api",
+                "dataController.scraper.pipeline.runner.find_api",
                 new=AsyncMock(return_value=None),
             ) as find_api,
             patch(
-                "dataController.scraper.scrape_auto.notice_repo.update_site_crawl_state",
+                "dataController.scraper.pipeline.runner.notice_repo.update_site_crawl_state",
             ) as update_state,
         ):
             result = await run_full_scrape(
@@ -795,42 +795,42 @@ class RawHashCacheRegressionTests(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch(
-                "dataController.scraper.scrape_auto.expand_url",
+                "dataController.scraper.pipeline.runner.expand_url",
                 return_value="https://public.example/notices",
             ),
             patch(
-                "dataController.scraper.scrape_auto.is_crawling_allowed",
+                "dataController.scraper.pipeline.runner.is_crawling_allowed",
                 new=AsyncMock(return_value=True),
             ),
             patch(
-                "dataController.scraper.scrape_auto.find_api",
+                "dataController.scraper.pipeline.runner.find_api",
                 new=AsyncMock(return_value=api),
             ),
             patch(
-                "dataController.scraper.scrape_auto.notice_repo.select_processing_state",
+                "dataController.scraper.pipeline.runner.notice_repo.select_processing_state",
                 return_value={"last_processed_hash": processed_hash},
             ),
             patch(
-                "dataController.scraper.scrape_auto.notice_repo.get_latest_notice_title",
+                "dataController.scraper.pipeline.runner.notice_repo.get_latest_notice_title",
                 return_value="기존 공지",
             ),
             patch(
-                "dataController.scraper.scrape_auto.notice_repo.create_crawl_run",
+                "dataController.scraper.pipeline.runner.notice_repo.create_crawl_run",
                 return_value=11,
             ) as create_run,
             patch(
-                "dataController.scraper.scrape_auto.notice_repo.finish_crawl_run",
+                "dataController.scraper.pipeline.runner.notice_repo.finish_crawl_run",
             ),
             patch(
-                "dataController.scraper.scrape_auto.notice_repo."
+                "dataController.scraper.pipeline.runner.notice_repo."
                 "activate_site_after_successful_sync",
             ) as activate_site,
             patch(
-                "dataController.scraper.scrape_auto.safe_request",
+                "dataController.scraper.pipeline.runner.safe_request",
                 return_value=response,
             ),
             patch(
-                "dataController.scraper.scrape_auto.get_recent_info",
+                "dataController.scraper.pipeline.runner.get_recent_info",
                 return_value={"notices": [{"title": "기존 공지"}]},
             ),
         ):

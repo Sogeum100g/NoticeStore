@@ -7,7 +7,7 @@ from repositories.notice_repo import (
     grant_notice_visibility_with_cursor,
     record_site_submission,
 )
-from dataController.scraper.scrape_auto import _complete_structured_processing
+from dataController.scraper.pipeline.runner import _complete_structured_processing
 
 
 class _Cursor:
@@ -150,19 +150,19 @@ class RegistrationNotificationBaselineTests(unittest.TestCase):
     def test_failed_initial_sync_does_not_open_notification_gate(self):
         with (
             patch(
-                "dataController.scraper.scrape_auto.notice_repo."
+                "dataController.scraper.pipeline.runner.notice_repo."
                 "update_api_processing_state",
             ),
             patch(
-                "dataController.scraper.scrape_auto.notice_repo."
+                "dataController.scraper.pipeline.runner.notice_repo."
                 "update_site_crawl_state",
             ) as update_site_state,
             patch(
-                "dataController.scraper.scrape_auto.notice_repo."
+                "dataController.scraper.pipeline.runner.notice_repo."
                 "activate_site_after_successful_sync",
             ) as activate_site,
             patch(
-                "dataController.scraper.scrape_auto.notice_repo.finish_crawl_run",
+                "dataController.scraper.pipeline.runner.notice_repo.finish_crawl_run",
             ),
         ):
             result = _complete_structured_processing(

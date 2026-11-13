@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from dataController.scraper.scrape_auto import _complete_structured_processing
+from dataController.scraper.pipeline.runner import _complete_structured_processing
 from repositories.notice_repo import persist_verified_extraction
 
 
@@ -235,20 +235,20 @@ class AtomicPipelineBoundaryTests(unittest.TestCase):
         api = self._api()
         with (
             patch(
-                "dataController.scraper.scrape_auto.notice_repo."
+                "dataController.scraper.pipeline.runner.notice_repo."
                 "persist_verified_extraction",
                 return_value={"api_id": 9, "persisted_notice_count": 2},
             ) as persist,
-            patch("dataController.scraper.scrape_auto.save_api") as legacy_save,
+            patch("dataController.scraper.pipeline.runner.save_api") as legacy_save,
             patch(
-                "dataController.scraper.scrape_auto.sync_notices_to_db"
+                "dataController.scraper.pipeline.runner.sync_notices_to_db"
             ) as legacy_sync,
             patch(
-                "dataController.scraper.scrape_auto.notice_repo."
+                "dataController.scraper.pipeline.runner.notice_repo."
                 "activate_site_after_successful_sync"
             ) as legacy_activate,
             patch(
-                "dataController.scraper.scrape_auto.notice_repo.finish_crawl_run"
+                "dataController.scraper.pipeline.runner.notice_repo.finish_crawl_run"
             ),
         ):
             status = _complete_structured_processing(
@@ -273,20 +273,20 @@ class AtomicPipelineBoundaryTests(unittest.TestCase):
         api = self._api()
         with (
             patch(
-                "dataController.scraper.scrape_auto.notice_repo."
+                "dataController.scraper.pipeline.runner.notice_repo."
                 "persist_verified_extraction",
                 side_effect=RuntimeError("transaction rolled back"),
             ),
             patch(
-                "dataController.scraper.scrape_auto.notice_repo."
+                "dataController.scraper.pipeline.runner.notice_repo."
                 "update_api_processing_state"
             ) as update_api_state,
             patch(
-                "dataController.scraper.scrape_auto.notice_repo."
+                "dataController.scraper.pipeline.runner.notice_repo."
                 "update_site_crawl_state"
             ) as update_site_state,
             patch(
-                "dataController.scraper.scrape_auto.notice_repo.finish_crawl_run"
+                "dataController.scraper.pipeline.runner.notice_repo.finish_crawl_run"
             ) as finish_run,
         ):
             status = _complete_structured_processing(

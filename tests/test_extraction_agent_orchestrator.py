@@ -1,23 +1,23 @@
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from dataController.scraper.extraction_agent_client import (
+from dataController.scraper.agent.client import (
     StructuredAgentCallError,
     StructuredAgentResponse,
 )
-from dataController.scraper.extraction_agent_contracts import (
-    ExtractorRuleV1,
+from dataController.scraper.extraction.rules.contracts import ExtractorRuleV1
+from dataController.scraper.agent.contracts import (
     ResultEvaluationV2,
     SourceViewSelectionV1,
 )
-from dataController.scraper.extraction_agent_orchestrator import (
+from dataController.scraper.agent.orchestrator import (
     activate_candidate_rule,
 )
-from dataController.scraper.structure_sampler import (
+from dataController.scraper.views.structure_sampler import (
     StructureSample,
     sample_source_structure as real_sample_source_structure,
 )
-from dataController.scraper.source_view_contracts import (
+from dataController.scraper.views.contracts import (
     SourceEvidenceProfile,
     SourceViewAttempt,
     SourceViewState,
@@ -215,24 +215,24 @@ class ExtractionAgentOrchestratorTests(unittest.IsolatedAsyncioTestCase):
         generator = AsyncMock(side_effect=RuntimeError("invalid rule response"))
         with (
             patch(
-                "dataController.scraper.extraction_agent_orchestrator."
+                "dataController.scraper.agent.orchestrator."
                 "sample_source_structure",
                 side_effect=lambda raw, source_type, strategy: samples[strategy],
             ),
             patch(
-                "dataController.scraper.extraction_agent_orchestrator."
+                "dataController.scraper.agent.orchestrator."
                 "diagnose_source_view",
                 side_effect=lambda raw, sample, source_type, strategy: attempts[
                     strategy
                 ],
             ),
             patch(
-                "dataController.scraper.extraction_agent_orchestrator."
+                "dataController.scraper.agent.orchestrator."
                 "select_source_view",
                 new=selector,
             ),
             patch(
-                "dataController.scraper.extraction_agent_orchestrator."
+                "dataController.scraper.agent.orchestrator."
                 "generate_extractor_rule",
                 new=generator,
             ),
@@ -293,24 +293,24 @@ class ExtractionAgentOrchestratorTests(unittest.IsolatedAsyncioTestCase):
         generator = AsyncMock(side_effect=RuntimeError("invalid rule response"))
         with (
             patch(
-                "dataController.scraper.extraction_agent_orchestrator."
+                "dataController.scraper.agent.orchestrator."
                 "sample_source_structure",
                 side_effect=lambda raw, source_type, strategy: samples[strategy],
             ),
             patch(
-                "dataController.scraper.extraction_agent_orchestrator."
+                "dataController.scraper.agent.orchestrator."
                 "diagnose_source_view",
                 side_effect=lambda raw, sample, source_type, strategy: attempts[
                     strategy
                 ],
             ),
             patch(
-                "dataController.scraper.extraction_agent_orchestrator."
+                "dataController.scraper.agent.orchestrator."
                 "select_source_view",
                 new=AsyncMock(side_effect=RuntimeError("selector unavailable")),
             ),
             patch(
-                "dataController.scraper.extraction_agent_orchestrator."
+                "dataController.scraper.agent.orchestrator."
                 "generate_extractor_rule",
                 new=generator,
             ),
@@ -352,12 +352,12 @@ class ExtractionAgentOrchestratorTests(unittest.IsolatedAsyncioTestCase):
         generator = AsyncMock(side_effect=RuntimeError("invalid rule response"))
         with (
             patch(
-                "dataController.scraper.extraction_agent_orchestrator."
+                "dataController.scraper.agent.orchestrator."
                 "sample_source_structure",
                 side_effect=sampler,
             ),
             patch(
-                "dataController.scraper.extraction_agent_orchestrator."
+                "dataController.scraper.agent.orchestrator."
                 "generate_extractor_rule",
                 new=generator,
             ),
@@ -391,14 +391,14 @@ class ExtractionAgentOrchestratorTests(unittest.IsolatedAsyncioTestCase):
         """
         with (
             patch(
-                "dataController.scraper.extraction_agent_orchestrator."
+                "dataController.scraper.agent.orchestrator."
                 "generate_extractor_rule",
                 new=AsyncMock(
                     return_value=rule_response(html_navigation_rule())
                 ),
             ),
             patch(
-                "dataController.scraper.extraction_agent_orchestrator."
+                "dataController.scraper.agent.orchestrator."
                 "evaluate_extraction_result",
                 new=AsyncMock(return_value=evaluation_response("pass")),
             ),
@@ -434,12 +434,12 @@ class ExtractionAgentOrchestratorTests(unittest.IsolatedAsyncioTestCase):
         selector = AsyncMock()
         with (
             patch(
-                "dataController.scraper.extraction_agent_orchestrator."
+                "dataController.scraper.agent.orchestrator."
                 "generate_extractor_rule",
                 new=generator,
             ),
             patch(
-                "dataController.scraper.extraction_agent_orchestrator."
+                "dataController.scraper.agent.orchestrator."
                 "select_source_view",
                 new=selector,
             ),
@@ -478,7 +478,7 @@ class ExtractionAgentOrchestratorTests(unittest.IsolatedAsyncioTestCase):
         """
         generator = AsyncMock(side_effect=RuntimeError("invalid rule response"))
         with patch(
-            "dataController.scraper.extraction_agent_orchestrator."
+            "dataController.scraper.agent.orchestrator."
             "generate_extractor_rule",
             new=generator,
         ):
@@ -519,7 +519,7 @@ class ExtractionAgentOrchestratorTests(unittest.IsolatedAsyncioTestCase):
         """
         generator = AsyncMock(side_effect=RuntimeError("invalid rule response"))
         with patch(
-            "dataController.scraper.extraction_agent_orchestrator."
+            "dataController.scraper.agent.orchestrator."
             "generate_extractor_rule",
             new=generator,
         ):
@@ -596,15 +596,15 @@ class ExtractionAgentOrchestratorTests(unittest.IsolatedAsyncioTestCase):
         generator = AsyncMock(side_effect=RuntimeError("invalid rule response"))
         with (
             patch(
-                "dataController.scraper.extraction_agent_orchestrator.sample_source_structure",
+                "dataController.scraper.agent.orchestrator.sample_source_structure",
                 side_effect=lambda raw, source_type, strategy: samples[strategy],
             ),
             patch(
-                "dataController.scraper.extraction_agent_orchestrator.diagnose_source_view",
+                "dataController.scraper.agent.orchestrator.diagnose_source_view",
                 side_effect=lambda raw, sample, source_type, strategy: attempts[strategy],
             ),
             patch(
-                "dataController.scraper.extraction_agent_orchestrator.generate_extractor_rule",
+                "dataController.scraper.agent.orchestrator.generate_extractor_rule",
                 new=generator,
             ),
         ):
@@ -623,7 +623,7 @@ class ExtractionAgentOrchestratorTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_rule_generation_failure_preserves_rule_retry_diagnostics(self):
         with patch(
-            "dataController.scraper.extraction_agent_orchestrator."
+            "dataController.scraper.agent.orchestrator."
             "generate_extractor_rule",
             new=AsyncMock(side_effect=RuntimeError("invalid rule response")),
         ):
@@ -660,7 +660,7 @@ class ExtractionAgentOrchestratorTests(unittest.IsolatedAsyncioTestCase):
             },
         )
         with patch(
-            "dataController.scraper.extraction_agent_orchestrator."
+            "dataController.scraper.agent.orchestrator."
             "generate_extractor_rule",
             new=AsyncMock(side_effect=error),
         ):
@@ -702,12 +702,12 @@ class ExtractionAgentOrchestratorTests(unittest.IsolatedAsyncioTestCase):
         generator = AsyncMock(side_effect=RuntimeError("must not run"))
         with (
             patch(
-                "dataController.scraper.extraction_agent_orchestrator."
+                "dataController.scraper.agent.orchestrator."
                 "sample_source_structure",
                 return_value=truncated_sample,
             ),
             patch(
-                "dataController.scraper.extraction_agent_orchestrator."
+                "dataController.scraper.agent.orchestrator."
                 "generate_extractor_rule",
                 new=generator,
             ),
@@ -736,7 +736,7 @@ class ExtractionAgentOrchestratorTests(unittest.IsolatedAsyncioTestCase):
     async def test_unsupported_hydration_stops_before_rule_extractor(self):
         generator = AsyncMock(side_effect=RuntimeError("must not run"))
         with patch(
-            "dataController.scraper.extraction_agent_orchestrator."
+            "dataController.scraper.agent.orchestrator."
             "generate_extractor_rule",
             new=generator,
         ):
@@ -757,11 +757,11 @@ class ExtractionAgentOrchestratorTests(unittest.IsolatedAsyncioTestCase):
     async def test_rule_based_success_skips_extractor_but_requires_evaluator(self):
         with (
             patch(
-                "dataController.scraper.extraction_agent_orchestrator.generate_extractor_rule",
+                "dataController.scraper.agent.orchestrator.generate_extractor_rule",
                 new=AsyncMock(),
             ) as generate_mock,
             patch(
-                "dataController.scraper.extraction_agent_orchestrator.evaluate_extraction_result",
+                "dataController.scraper.agent.orchestrator.evaluate_extraction_result",
                 new=AsyncMock(return_value=evaluation_response("pass")),
             ) as evaluate_mock,
         ):
@@ -783,11 +783,11 @@ class ExtractionAgentOrchestratorTests(unittest.IsolatedAsyncioTestCase):
     async def test_failed_rule_based_candidate_regenerates_once(self):
         with (
             patch(
-                "dataController.scraper.extraction_agent_orchestrator.generate_extractor_rule",
+                "dataController.scraper.agent.orchestrator.generate_extractor_rule",
                 new=AsyncMock(return_value=rule_response(json_rule())),
             ) as generate_mock,
             patch(
-                "dataController.scraper.extraction_agent_orchestrator.evaluate_extraction_result",
+                "dataController.scraper.agent.orchestrator.evaluate_extraction_result",
                 new=AsyncMock(return_value=evaluation_response("pass")),
             ) as evaluate_mock,
         ):
@@ -818,11 +818,11 @@ class ExtractionAgentOrchestratorTests(unittest.IsolatedAsyncioTestCase):
     async def test_result_evaluator_fail_never_returns_approved_notices(self):
         with (
             patch(
-                "dataController.scraper.extraction_agent_orchestrator.generate_extractor_rule",
+                "dataController.scraper.agent.orchestrator.generate_extractor_rule",
                 new=AsyncMock(return_value=rule_response(json_rule())),
             ) as generate_mock,
             patch(
-                "dataController.scraper.extraction_agent_orchestrator.evaluate_extraction_result",
+                "dataController.scraper.agent.orchestrator.evaluate_extraction_result",
                 new=AsyncMock(return_value=evaluation_response("fail")),
             ) as evaluate_mock,
         ):
@@ -851,11 +851,11 @@ class ExtractionAgentOrchestratorTests(unittest.IsolatedAsyncioTestCase):
         )
         with (
             patch(
-                "dataController.scraper.extraction_agent_orchestrator.generate_extractor_rule",
+                "dataController.scraper.agent.orchestrator.generate_extractor_rule",
                 new=AsyncMock(return_value=rule_response(json_rule())),
             ) as generate_mock,
             patch(
-                "dataController.scraper.extraction_agent_orchestrator.evaluate_extraction_result",
+                "dataController.scraper.agent.orchestrator.evaluate_extraction_result",
                 new=evaluator,
             ),
         ):

@@ -2,11 +2,9 @@ import json
 import unittest
 from pathlib import Path
 
-from dataController.scraper.deterministic_extractor import (
-    _normalize_date,
-    _streaming_table_candidates,
-    extract_notices_deterministically,
-)
+from dataController.scraper.extraction.deterministic.common import normalize_date as _normalize_date
+from dataController.scraper.extraction.deterministic.html import _streaming_table_candidates
+from dataController.scraper.extraction.deterministic import extract_notices_deterministically
 
 
 FIXTURE_DIR = Path(__file__).parent / "fixtures"

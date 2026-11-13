@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from dataController.scraper.notice_sync import sync_notices_to_db
+from dataController.scraper.persistence.notice_sync import sync_notices_to_db
 from repositories.notice_repo import (
     build_notice_fallback_hash,
     insert_or_update_notice,
@@ -109,15 +109,15 @@ class NoticeSyncIdentityTests(unittest.TestCase):
 
         with (
             patch(
-                "dataController.scraper.notice_sync.notice_repo.get_db_connection",
+                "dataController.scraper.persistence.notice_sync.notice_repo.get_db_connection",
             ) as get_connection,
             patch(
-                "dataController.scraper.notice_sync.notice_repo."
+                "dataController.scraper.persistence.notice_sync.notice_repo."
                 "_insert_or_update_notice_result_with_cursor",
                 side_effect=[(101, True), (102, True)],
             ) as insert,
             patch(
-                "dataController.scraper.notice_sync.notice_repo."
+                "dataController.scraper.persistence.notice_sync.notice_repo."
                 "_activate_site_after_successful_sync_with_cursor",
             ),
         ):
@@ -160,15 +160,15 @@ class NoticeSyncIdentityTests(unittest.TestCase):
 
         with (
             patch(
-                "dataController.scraper.notice_sync.notice_repo.get_db_connection",
+                "dataController.scraper.persistence.notice_sync.notice_repo.get_db_connection",
             ) as get_connection,
             patch(
-                "dataController.scraper.notice_sync.notice_repo."
+                "dataController.scraper.persistence.notice_sync.notice_repo."
                 "_insert_or_update_notice_result_with_cursor",
                 side_effect=[(101, True), (101, False)],
             ),
             patch(
-                "dataController.scraper.notice_sync.notice_repo."
+                "dataController.scraper.persistence.notice_sync.notice_repo."
                 "_activate_site_after_successful_sync_with_cursor",
             ),
         ):

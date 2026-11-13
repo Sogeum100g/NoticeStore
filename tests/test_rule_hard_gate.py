@@ -1,12 +1,12 @@
 import unittest
 
-from dataController.scraper.declarative_rule_executor import (
+from dataController.scraper.extraction.rules.executor import (
     RuleExecutionEvidence,
     RuleExecutionResult,
     execute_extractor_rule,
 )
-from dataController.scraper.extraction_agent_contracts import ExtractorRuleV1
-from dataController.scraper.rule_hard_gate import (
+from dataController.scraper.extraction.rules.contracts import ExtractorRuleV1
+from dataController.scraper.extraction.rules.hard_gate import (
     build_result_evaluation_request,
     validate_rule_execution,
 )
