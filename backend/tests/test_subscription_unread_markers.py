@@ -124,7 +124,7 @@ class SubscriptionUnreadRepositoryTests(unittest.TestCase):
         migration = (
             Path(__file__).resolve().parents[1]
             / "migrations"
-            / "20260824_add_subscription_view_state.sql"
+            / "0008_add_subscription_view_state.sql"
         ).read_text(encoding="utf-8")
 
         self.assertIn("ADD COLUMN IF NOT EXISTS last_viewed_at", migration)

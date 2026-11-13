@@ -75,7 +75,7 @@ class NoticeIdentityRepositoryTests(unittest.TestCase):
         migration = (
             Path(__file__).resolve().parents[1]
             / "migrations"
-            / "20260824_use_notice_identity_keys.sql"
+            / "0009_use_notice_identity_keys.sql"
         ).read_text(encoding="utf-8")
 
         self.assertIn("DROP CONSTRAINT IF EXISTS uq_notices_site_title", migration)
