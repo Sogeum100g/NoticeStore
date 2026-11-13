@@ -1,3 +1,4 @@
+import json
 import unittest
 from pathlib import Path
 
@@ -174,6 +175,94 @@ class CandidateAnalyzerTests(unittest.TestCase):
         self.assertEqual(analysis["semantic_record_count"], 2)
         self.assertEqual(analysis["title_date_pair_count"], 2)
 
+    def test_html_serialized_inside_json_is_analyzed_as_a_child_document(self):
+        body = json.dumps(
+            {
+                "collection": [
+                    {
+                        "markup": """
+                        <section class="results">
+                          <div class="generated-card-x7">
+                            <a href="/jobs/101">첫 번째 플랫폼 엔지니어 채용</a>
+                          </div>
+                          <div class="generated-card-x7">
+                            <a href="/jobs/102">두 번째 데이터 엔지니어 채용</a>
+                          </div>
+                        </section>
+                        """
+                    }
+                ]
+            },
+            ensure_ascii=False,
+        )
+
+        analysis = analyze_candidate_body(
+            body,
+            body_shape="json_object",
+            content_type="application/json",
+        )
+
+        self.assertTrue(analysis["has_repeated_records"])
+        self.assertEqual(analysis["analysis_kind"], "embedded_html")
+        self.assertEqual(analysis["embedded_path"], "$.collection[*].markup")
+        self.assertEqual(analysis["semantic_record_count"], 2)
+
+    def test_serialized_json_is_analyzed_without_changing_native_json_rules(self):
+        embedded = json.dumps(
+            {
+                "rows": [
+                    {"title": "첫 번째 공지", "date": "2026-10-01", "url": "/1"},
+                    {"title": "두 번째 공지", "date": "2026-10-02", "url": "/2"},
+                ]
+            },
+            ensure_ascii=False,
+        )
+        analysis = analyze_candidate_body(
+            json.dumps({"payload": embedded}, ensure_ascii=False),
+            body_shape="json_object",
+            content_type="application/json",
+        )
+        native = analyze_candidate_body(
+            json.dumps(
+                {
+                    "rows": [
+                        {"title": "기존 공지 1", "date": "2026-10-01", "url": "/1"},
+                        {"title": "기존 공지 2", "date": "2026-10-02", "url": "/2"},
+                    ],
+                    "markup": "<div><a href='/ignored/1'>무시할 카드 하나</a></div>",
+                },
+                ensure_ascii=False,
+            ),
+            body_shape="json_object",
+            content_type="application/json",
+        )
+
+        self.assertEqual(analysis["analysis_kind"], "embedded_json")
+        self.assertEqual(analysis["embedded_path"], "$.payload")
+        self.assertEqual(native["analysis_kind"], "structured")
+
+    def test_repeated_filter_controls_are_not_promoted_from_embedded_html(self):
+        body = json.dumps(
+            {
+                "html": """
+                <div class="filters">
+                  <div class="option"><a href="#region-a">서울</a></div>
+                  <div class="option"><a href="javascript:void(0)">경기</a></div>
+                </div>
+                """
+            },
+            ensure_ascii=False,
+        )
+
+        analysis = analyze_candidate_body(
+            body,
+            body_shape="json_object",
+            content_type="application/json",
+        )
+
+        self.assertFalse(analysis["has_repeated_records"])
+        self.assertEqual(analysis["analysis_kind"], "structured")
+
     def test_server_rendered_html_has_repeated_record_evidence(self):
         body = """
         <html><body>
@@ -345,13 +434,69 @@ class CandidateAnalyzerTests(unittest.TestCase):
         self.assertIn("date", analysis["data_key_hits"])
         self.assertIn("list", analysis["data_key_hits"])
 
-    def test_repeated_articles_without_any_date_do_not_pass(self):
+    def test_repeated_articles_without_any_date_are_valid_records(self):
         body = """
         <html><body>
           <article><a href="/one">First undated editorial story</a></article>
           <article><a href="/two">Second undated editorial story</a></article>
         </body></html>
         """
+        analysis = analyze_candidate_body(
+            body,
+            body_shape="html",
+            content_type="text/html",
+        )
+
+        self.assertTrue(analysis["has_repeated_records"])
+        self.assertEqual(analysis["semantic_record_count"], 2)
+        self.assertEqual(analysis["title_date_pair_count"], 0)
+        self.assertNotIn("date", analysis["data_key_hits"])
+
+    def test_product_cards_without_dates_are_valid_records(self):
+        body = """
+        <html><body><main><div class="list_plan_set"><ul>
+          <li><div class="plan_card" data-product-id="7534"><div class="in">
+            <a href="/product/products/7534.do" class="click-guard">
+              <p class="tit" title="[평생할인]통화 충분 15GB">[평생할인]통화 충분 15GB</p>
+              <p class="price">월 16,900원</p>
+            </a>
+          </div></div></li>
+          <li><div class="plan_card" data-product-id="7421"><div class="in">
+            <a href="/product/products/7421.do" class="click-guard">
+              <p class="tit" title="[평생할인]통화 충분 10GB">[평생할인]통화 충분 10GB</p>
+              <p class="price">월 12,900원</p>
+            </a>
+          </div></div></li>
+          <li><div class="plan_card" data-product-id="7103"><div class="in">
+            <a href="/product/products/7103.do" class="click-guard">
+              <p class="tit" title="CU 매월5천원 평생할인 요금제">CU 매월5천원 평생할인 요금제</p>
+              <p class="price">월 9,900원</p>
+            </a>
+          </div></div></li>
+        </ul></div></main></body></html>
+        """
+
+        analysis = analyze_candidate_body(
+            body,
+            body_shape="html",
+            content_type="text/html",
+        )
+
+        self.assertTrue(analysis["has_repeated_records"])
+        self.assertEqual(analysis["semantic_record_count"], 3)
+        self.assertEqual(analysis["title_date_pair_count"], 0)
+        self.assertEqual(analysis["data_key_hits"], ["list", "title"])
+        self.assertIn("[평생할인]통화 충분 15GB", analysis["semantic_sample"])
+
+    def test_undated_navigation_links_are_not_records(self):
+        body = """
+        <html><body><nav>
+          <a href="/company">회사 소개 및 주요 사업</a>
+          <a href="/support">고객 지원 및 문의 안내</a>
+          <a href="/products">전체 상품 둘러보기</a>
+        </nav></body></html>
+        """
+
         analysis = analyze_candidate_body(
             body,
             body_shape="html",
@@ -386,6 +531,90 @@ class CandidateAnalyzerTests(unittest.TestCase):
         )
 
 class CandidateRankingRegressionTests(unittest.TestCase):
+    def test_replay_analysis_restores_incomplete_document_features(self):
+        target = "https://public.example/notices"
+        candidate = {
+            "api_index": 1,
+            "method_type": "GET",
+            "type": "document",
+            "source_kind": "document_html",
+            "api_url": target,
+            "content_type": "text/html",
+            "body_shape": "html",
+            "sample": "",
+            "data_key_hits": [],
+            "semantic_record_count": 0,
+            "title_date_pair_count": 0,
+            "has_repeated_records": False,
+            "has_notice_terms": False,
+            "payload": {},
+            "length": 0,
+            "capture_incomplete": True,
+            "validation_analysis": {
+                "data_key_hits": ["title", "date", "list"],
+                "semantic_record_count": 10,
+                "title_date_pair_count": 10,
+                "has_repeated_records": True,
+                "has_notice_terms": True,
+            },
+        }
+
+        ranked = rank_candidates([candidate], target)
+
+        self.assertTrue(ranked[0]["features"]["has_repeated_records"])
+        self.assertEqual(ranked[0]["features"]["semantic_record_count"], 10)
+        self.assertTrue(ranked[0]["features"]["has_date_key"])
+
+    def test_undated_exact_product_document_outranks_latest_reviews_json(self):
+        product_html = """
+        <html><body><main>
+          <div class="plan_card" data-product-id="7534">
+            <a href="/product/products/7534.do"><p class="tit" title="평생할인 15GB 요금제">평생할인 15GB 요금제</p></a>
+          </div>
+          <div class="plan_card" data-product-id="7421">
+            <a href="/product/products/7421.do"><p class="tit" title="평생할인 10GB 요금제">평생할인 10GB 요금제</p></a>
+          </div>
+          <div class="plan_card" data-product-id="7103">
+            <a href="/product/products/7103.do"><p class="tit" title="평생할인 7GB 요금제">평생할인 7GB 요금제</p></a>
+          </div>
+        </main></body></html>
+        """
+        reviews_json = """
+        [
+          {"title":"첫 번째 개통 후기", "content":"좋습니다", "createdAt":"2026-09-20"},
+          {"title":"두 번째 개통 후기", "content":"빠릅니다", "createdAt":"2026-09-19"},
+          {"title":"세 번째 개통 후기", "content":"친절합니다", "createdAt":"2026-09-18"}
+        ]
+        """
+        target = "https://www.mvnohub.kr/product/products.do?usimTypeIds=93"
+        candidates = [
+            make_candidate(
+                api_index=1,
+                api_url=target,
+                source_kind="document_html",
+                resource_type="document",
+                content_type="text/html",
+                body_shape="html",
+                body=product_html,
+            ),
+            make_candidate(
+                api_index=2,
+                api_url="https://www.mvnohub.kr/rest/reviews/latest",
+                source_kind="xhr_json",
+                resource_type="xhr",
+                content_type="application/json",
+                body_shape="json_array",
+                body=reviews_json,
+            ),
+        ]
+
+        ranked = rank_candidates(candidates, target)
+
+        self.assertEqual(ranked[0]["api_index"], 1)
+        self.assertTrue(ranked[0]["features"]["has_repeated_records"])
+        self.assertFalse(ranked[0]["features"]["has_date_key"])
+        self.assertGreater(ranked[0]["score"], ranked[1]["score"])
+
     def test_maplestory_document_outranks_airbridge_config_and_jsonp_noise(self):
         notice_html = """
         <html><body><h1>공지사항</h1>
