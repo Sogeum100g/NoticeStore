@@ -7,7 +7,7 @@ import '../../providers/notice_provider.dart';
 import '../../providers/favorite_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../services/preferences_service.dart';
-import '../../models/favorite_folder_model.dart';
+import '../../models/favorite_folder_model.dart'; // 💡 새로 추가된 모델 임포트
 import '../../core/utils/notice_display_formatter.dart';
 
 class SubscriptionsScreen extends StatefulWidget {
@@ -76,6 +76,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
     });
   }
 
+  // 별명 변경 다이얼로그
   void _showRenameDialog(
     BuildContext context,
     NoticeProvider prov,
@@ -112,6 +113,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
     );
   }
 
+  // 폴더별 표시 개수/날짜 제한 설정 다이얼로그
   void _showDisplayLimitDialog(
     BuildContext context,
     NoticeProvider nProv,
@@ -288,6 +290,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
     );
   }
 
+  // 💡 1. 일괄 이동 실행 로직 (Navigator.pop 제거됨)
   Future<void> _executeKeywordBulkMove(
     BuildContext context,
     FavoriteProvider fProv,
@@ -306,8 +309,8 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
     List<String> folderKeywords = fProv.getKeywordsForFolder(targetFolderId);
     List<Future<void>> moveTasks = [];
 
-    int matchCount = 0;
-    int newMoveCount = 0;
+    int matchCount = 0; // 키워드에 일치하는 전체 공지 수
+    int newMoveCount = 0; // 실제로 새롭게 이동될 공지 수
 
     for (var notice in items) {
       final title = notice['title'].toString().toLowerCase();
@@ -322,6 +325,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
       if (isKeywordMatched) {
         matchCount++;
 
+        // 💡 프론트엔드 사전 검증: 이미 폴더에 해당 공지가 존재하는지 확인
         bool isAlreadyExist = false;
         for (var f in folders) {
           if (f.folderId == targetFolderId &&
@@ -336,6 +340,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
           }
         }
 
+        // 중복이 아닐 경우에만 API 호출 리스트에 추가
         if (!isAlreadyExist) {
           moveTasks.add(fProv.addNoticeToFolder(targetFolderId, noticeId));
           newMoveCount++;
@@ -343,6 +348,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
       }
     }
 
+    // 통신 실행
     if (moveTasks.isNotEmpty) {
       try {
         await Future.wait(moveTasks);
@@ -356,6 +362,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
       if (newMoveCount > 0) {
         message = "$targetFolderName 폴더로 $newMoveCount개의 공지가 이동되었습니다.";
       } else if (matchCount > 0 && newMoveCount == 0) {
+        // 💡 필터링은 되었으나 모두 이미 추가된 공지일 경우
         message = "이미 모두 이동되었습니다.";
       } else {
         message = folderKeywords.isEmpty
@@ -373,8 +380,9 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
     }
   }
 
+  // 💡 2. 일괄 이동 바텀 시트 (context 분리)
   void _showBulkMoveBottomSheet(
-    BuildContext parentContext,
+    BuildContext parentContext, // 부모 화면의 context
     FavoriteProvider fProv,
     List<Map<String, dynamic>> items,
     List<FavoriteFolder> folders,
@@ -385,6 +393,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (sheetContext) {
+        // 💡 바텀 시트 전용 context로 이름 변경
         return Container(
           padding: const EdgeInsets.symmetric(vertical: 20),
           child: Column(
@@ -408,7 +417,9 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
                             ),
                             title: Text(f.folderName),
                             onTap: () {
+                              // 1. 바텀 시트의 context로 창을 먼저 닫음
                               Navigator.pop(sheetContext);
+                              // 2. 부모 화면의 context를 넘겨 비동기 작업 실행
                               _executeKeywordBulkMove(
                                 parentContext,
                                 fProv,
@@ -453,6 +464,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
     );
   }
 
+  // 💡 3. 개별 이동 실행 로직 (Navigator.pop 제거됨)
   Future<void> _executeIndividualNoticeMove(
     BuildContext context,
     FavoriteProvider fProv,
@@ -461,22 +473,25 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
     List<FavoriteFolder> folders,
   ) async {
     String targetFolderName = "알 수 없는 폴더";
-    bool isAlreadyExist = false;
+    bool isAlreadyExist = false; // 💡 중복 여부 플래그
 
     for (var f in folders) {
       if (f.folderId == targetFolderId) {
         targetFolderName = f.folderName;
+        // 1단계 폴더 내 중복 검사
         if (f.notices.any((n) => n.noticeId == noticeId)) isAlreadyExist = true;
       }
       for (var sub in f.subFolders) {
         if (sub.folderId == targetFolderId) {
           targetFolderName = sub.folderName;
+          // 2단계 폴더 내 중복 검사
           if (sub.notices.any((n) => n.noticeId == noticeId))
             isAlreadyExist = true;
         }
       }
     }
 
+    // 💡 사전 검증 완료: 중복이면 서버로 요청을 보내지 않고 즉시 스낵바 표시 후 종료
     if (isAlreadyExist) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -490,6 +505,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
       return;
     }
 
+    // 중복이 아닐 때만 실제 통신 발생
     await fProv.addNoticeToFolder(targetFolderId, noticeId);
 
     if (context.mounted) {
@@ -503,8 +519,9 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
     }
   }
 
+  // 💡 4. 개별 이동 바텀 시트 (context 분리)
   void _showIndividualMoveBottomSheet(
-    BuildContext parentContext,
+    BuildContext parentContext, // 부모 화면의 context
     FavoriteProvider fProv,
     int noticeId,
     List<FavoriteFolder> folders,
@@ -515,6 +532,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (sheetContext) {
+        // 💡 바텀 시트 전용 context
         return Container(
           padding: const EdgeInsets.symmetric(vertical: 20),
           child: Column(
@@ -588,8 +606,13 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
     final noticeProv = context.watch<NoticeProvider>();
     final favoriteProv = context.watch<FavoriteProvider>();
 
+    // 💡 [핵심 추가] 상태 관리를 통해 로그인된 유저 정보를 가져옵니다.
+    // 실제 프로젝트에서 사용 중인 유저 관련 Provider 이름으로 맞춰주세요.
+    // 💡 [수정] UserProvider 대신 프로젝트에 있는 AuthProvider를 사용합니다.
     final authProv = context.watch<AuthProvider>();
 
+    // 💡 AuthProvider 내부에 유저 정보를 담고 있는 변수명(예: user)을 통해 상한선을 가져옵니다.
+    // 변수명이 user가 아니라 currentUser 등이라면 그에 맞게 변경해 주세요.
     final int maxSitesLimit = authProv.user!.maxSitesLimit;
     final String? nick = authProv.user!.nickname;
 
@@ -612,12 +635,14 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
     _openPendingNotificationTarget(noticeProv, siteNames);
     final List<FavoriteFolder> currentFolders = favoriteProv.folders;
 
+    // 현재 사용자가 구독 중인 실제 사이트(폴더) 개수
     final int currentSubscriptionCount = noticeProv.notices.length;
 
     return Scaffold(
       backgroundColor: Colors.white,
       body: Column(
         children: [
+          // 상단 헤더
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
             child: Row(
@@ -651,11 +676,13 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
                               ),
                             ),
                             const SizedBox(width: 8),
+                            // 💡 [수정된 부분] 현재 구독 개수 / 사용자별 최대 상한선 표시
                             Text(
                               "$currentSubscriptionCount / $maxSitesLimit",
                               style: TextStyle(
                                 fontSize: 20,
                                 fontWeight: FontWeight.bold,
+                                // UX 개선: 한도에 도달하면 붉은색으로 경고, 아니면 기본 주황색
                                 color: currentSubscriptionCount >= maxSitesLimit
                                     ? Colors.redAccent
                                     : const Color(0xFF636363),
@@ -678,13 +705,17 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
             ),
           ),
 
+          // 리스트 영역
           Expanded(
             child: RefreshIndicator(
               onRefresh: () async {
+                // 서버에서 최신 공지를 가져오는 함수 호출
                 await noticeProv.fetchNoticesFromServer();
               },
+              // 데이터가 없을 때와 있을 때 모두 RefreshIndicator 안에서 분기 처리
               child: siteNames.isEmpty
                   ? CustomScrollView(
+                      // 빈 화면에서도 스크롤(당기기)이 가능하도록 강제 설정
                       physics: const AlwaysScrollableScrollPhysics(),
                       slivers: [
                         SliverFillRemaining(
@@ -713,6 +744,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
                     )
                   : ReorderableListView.builder(
                       scrollController: _scrollController,
+                      // 아이템 개수가 적어 화면을 덜 채워도 당겨서 새로고침이 가능하도록 설정
                       physics: const AlwaysScrollableScrollPhysics(),
                       buildDefaultDragHandles: false,
                       padding: const EdgeInsets.all(16),
@@ -753,7 +785,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
     String siteName,
     List<Map<String, dynamic>> items,
     List<FavoriteFolder> folders,
-    int index,
+    int index, // 추가된 부분
   ) {
     final bool hasNew = nProv.isSiteNew(siteName);
     final int? siteId = nProv.getSiteId(siteName);
@@ -794,6 +826,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
           side: BorderSide(color: Colors.transparent),
         ),
         key: PageStorageKey(siteName),
+        // 💡 [수정] 우측 여백을 8로 고정하여 메뉴 버튼 라인을 일치시킵니다. [cite: 2026-02-21]
         tilePadding: const EdgeInsets.only(left: 20, right: 8),
         onExpansionChanged: (expanded) {
           if (expanded && nProv.isSiteNew(siteName)) {
@@ -904,6 +937,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
                     );
                   }
                 } else if (val == "BULK_MOVE") {
+                  // 💡 바텀 시트 호출
                   _showBulkMoveBottomSheet(context, fProv, items, folders);
                 } else if (val == "DISPLAY_LIMIT") {
                   _showDisplayLimitDialog(context, nProv, siteName);
@@ -919,6 +953,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
                   value: "DELETE",
                   child: Text("삭제하기", style: TextStyle(color: Colors.red)),
                 ),
+                // 💡 [변경] 폴더가 존재할 경우에만 2뎁스 연결 메뉴 표시
                 if (folders.isNotEmpty && items.isNotEmpty) ...[
                   const PopupMenuDivider(),
                   const PopupMenuItem(
@@ -1014,16 +1049,20 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
               icon: const Icon(Icons.more_vert, color: Colors.grey, size: 20),
               onSelected: (val) async {
                 if (val == "DELETE") {
+                  // 💡 [수정] 기존 함수가 요구하는 3가지 파라미터를 모두 전달합니다.
                   try {
+                    // 1. 토큰 가져오기 (PreferencesService 사용)
                     final token = await PreferencesService.getAuthToken();
 
                     if (token != null) {
+                      // 2. Provider 함수 호출 (사이트명, 공지 ID, 토큰)
                       await nProv.deleteIndividualNotice(
                         siteName,
                         notice['notice_id'] as int,
                         token,
                       );
 
+                      // 3. (옵션) 삭제 완료 스낵바 띄우기
                       if (context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(
@@ -1040,6 +1079,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
                     debugPrint("❌ 삭제 로직 실행 중 에러: $e");
                   }
                 } else if (val == "MOVE_TO") {
+                  // 💡 바텀 시트 호출
                   _showIndividualMoveBottomSheet(
                     context,
                     fProv,
