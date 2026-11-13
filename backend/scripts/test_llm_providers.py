@@ -16,7 +16,7 @@ from dotenv import load_dotenv
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
-load_dotenv(PROJECT_ROOT / ".env")
+load_dotenv(PROJECT_ROOT.parent / ".env")  # .env는 저장소 루트에 둔다.
 
 from dataController.selector.candidate_selector import (  # noqa: E402
     _call_gemini_select_candidate,

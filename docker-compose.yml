@@ -1,7 +1,7 @@
 services:
   # 1. 통합 백엔드 API 서버
   api:
-    build: .
+    build: ./backend
     container_name: noticestore-api
     # ports:
       # - "127.0.0.1:8000:8000" # 외부 직접 접근 차단, 로컬호스트(Nginx 등)에서만 접근 허용
@@ -9,7 +9,7 @@ services:
     env_file:
       - .env
     volumes:
-      - .:/app  # 현재 경로의 코드를 컨테이너 /app에 동기화
+      - ./backend:/app  # 백엔드 코드를 컨테이너 /app에 동기화
     # --reload 옵션으로 코드 수정 시 Uvicorn이 자동 재시작함
     command: gunicorn main:app --workers 4 --worker-class uvicorn.workers.UvicornWorker --bind 0.0.0.0:8000
     environment:
@@ -19,11 +19,11 @@ services:
 
   # 2. 수집·알림 워커 (PostgreSQL을 작업 대기열로 사용)
   worker:
-    build: .
+    build: ./backend
     container_name: noticestore-worker
     restart: always
     volumes:
-      - .:/app
+      - ./backend:/app
     # 동시 수집 수, 타임아웃, 정규 수집 일정은 worker.py 상수로 관리합니다.
     command: python worker.py
     # 종료 신호 후 진행 중인 수집을 마무리하거나 되돌려 놓을 시간을 줍니다.
@@ -57,7 +57,7 @@ services:
 
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./database/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - ./backend/database/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
 
 
   # 4. 리버스 프록시

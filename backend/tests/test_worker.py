@@ -179,7 +179,10 @@ class WorkerLoopTests(unittest.TestCase):
 class ComposeWorkerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        compose_path = Path(__file__).resolve().parents[1] / "docker-compose.yml"
+        # docker-compose.yml은 저장소 루트에 있다. backend/만 마운트된 컨테이너에서는 건너뛴다.
+        compose_path = Path(__file__).resolve().parents[2] / "docker-compose.yml"
+        if not compose_path.is_file():
+            raise unittest.SkipTest(f"{compose_path}를 찾을 수 없습니다.")
         cls.services = yaml.safe_load(compose_path.read_text(encoding="utf-8"))[
             "services"
         ]
