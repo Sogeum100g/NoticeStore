@@ -1,7 +1,7 @@
 services:
   # 1. 통합 백엔드 API 서버
   api:
-    build: .
+    build: ./backend
     container_name: noticestore-api
     # ports:
       # - "127.0.0.1:8000:8000" # 외부 직접 접근 차단, 로컬호스트(Nginx 등)에서만 접근 허용
@@ -9,7 +9,7 @@ services:
     env_file:
       - .env
     volumes:
-      - .:/app  # 현재 경로의 코드를 컨테이너 /app에 동기화
+      - ./backend:/app  # 백엔드 코드를 컨테이너 /app에 동기화
     # --reload 옵션으로 코드 수정 시 Uvicorn이 자동 재시작함
     command: gunicorn main:app --workers 4 --worker-class uvicorn.workers.UvicornWorker --bind 0.0.0.0:8000
     environment:
@@ -32,11 +32,11 @@ services:
 
   # 3. 크롤링 전용 Celery 워커
   crawler_worker:
-    build: .
+    build: ./backend
     container_name: noticestore_crawler_worker
     restart: always
     volumes:
-      - .:/app
+      - ./backend:/app
     # Playwright 작업의 자원 독점을 막기 위해 동시성과 prefetch를 제한합니다.
     command: celery -A celery_app worker --loglevel=info --queues=crawl --concurrency=2 --prefetch-multiplier=1
     environment:
@@ -49,11 +49,11 @@ services:
 
   # 4. 알림 전용 Celery 워커
   notification_worker:
-    build: .
+    build: ./backend
     container_name: noticestore_notification_worker
     restart: always
     volumes:
-      - .:/app
+      - ./backend:/app
     command: celery -A celery_app worker --loglevel=info --queues=notification --concurrency=2
     environment:
       - TZ=Asia/Seoul
@@ -65,11 +65,11 @@ services:
 
   # 5. Celery 비트
   celery_beat:
-    build: .
+    build: ./backend
     container_name: noticestore_celery_beat
     restart: always
     volumes:
-      - .:/app  # 스케줄러 코드도 실시간 동기화
+      - ./backend:/app  # 스케줄러 코드도 실시간 동기화
     # 💡 수정: 스케줄 DB를 /tmp 에 생성하도록 하여 기존 오염된 파일의 영향을 받지 않도록 격리
     command: celery -A celery_app beat --loglevel=info --schedule=/tmp/celerybeat-schedule
     environment:
@@ -102,7 +102,7 @@ services:
 
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./database/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - ./backend/database/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
 
 
   # 7. 리버스 프록시 (새로 추가)

@@ -31,12 +31,6 @@ __pycache__
 .coverage
 htmlcov
 
-clients
-legacy
-**/build
-**/.dart_tool
-**/.gradle
-**/.cxx
 
 *.log
 *.pid

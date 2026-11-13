@@ -402,7 +402,7 @@ def main() -> int:
     if args.limit is not None and args.limit < 1:
         raise SystemExit("--limit은 1 이상의 정수여야 합니다.")
 
-    # 상대 경로를 사용하는 기존 크롤러 코드와 .env 탐색을 위해 루트에서 실행한다.
+    # 상대 경로를 사용하는 기존 크롤러 코드를 위해 backend 루트에서 실행한다.
     os.chdir(PROJECT_ROOT)
     if str(PROJECT_ROOT) not in sys.path:
         sys.path.insert(0, str(PROJECT_ROOT))
