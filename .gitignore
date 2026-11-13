@@ -103,7 +103,12 @@ serviceAccountKey.json
 /clients/.private/
 /clients/docs/
 /clients/.git.frontend-backup/
+/clients-0911/
 /legacy/clients/
+
+# Local design downloads and reference captures
+/clients/assets/signin-assets.zip
+/clients/flutter_01.png
 
 # document files
 /docs/
