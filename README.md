@@ -71,9 +71,13 @@ AI가 게시글을 직접 생성하거나 DB에 저장하지 않습니다. AI는
 
 ### 비동기 수집과 신뢰할 수 있는 알림
 
-시간이 오래 걸리는 사이트 분석과 크롤링은 API 요청에서 분리해 Celery 작업으로 처리합니다. 수집 작업과 알림 작업은 별도 큐·워커로 격리하며, 사이트별 작업에는 지터를 적용해 순간 부하를 분산합니다.
+시간이 오래 걸리는 사이트 분석과 크롤링은 API 요청에서 분리해 백그라운드 워커가 처리합니다. 별도 메시지 브로커 없이 PostgreSQL을 작업 대기열로 사용합니다. 사이트마다 다음 수집 시각(`next_crawl_at`)을 두고, 워커가 `FOR UPDATE SKIP LOCKED`로 점유(lease)한 뒤 수집하므로 같은 사이트가 동시에 두 번 수집되지 않습니다. 정규 수집은 매일 08~23시 매시 14분(하루 16회)이며, 사이트별 0~5분 지터로 요청을 분산합니다.
 
-새 공지와 알림 이벤트는 같은 DB 트랜잭션에서 기록합니다. 알림 워커가 즉시 처리하지 못한 이벤트는 Celery Beat가 다시 찾아 전달하고, 이벤트·기기 단위 고유 제약과 재시도로 중복 발송을 줄입니다. 사이트를 처음 등록할 때 가져온 과거 글은 알림 대상에서 제외합니다.
+수집은 동시 2개, 건당 5분으로 제한합니다. 시간 초과나 예기치 못한 오류는 실행 기록에 실패로 남기고, 등록 중인 사이트는 실패 상태와 원인 코드를 앱에 보여 줍니다. 워커가 비정상 종료되면 점유가 만료되어 다음 정규 수집에서 다시 처리되고, 정상 종료 시에는 끝내지 못한 수집을 즉시 대기열로 되돌립니다.
+
+새 공지와 알림 이벤트는 같은 DB 트랜잭션에서 outbox로 기록합니다. 워커가 outbox를 주기적으로 읽어 발송하고, 이벤트·기기 단위 고유 제약과 기기별 backoff 재시도로 중복 발송을 줄입니다. 사이트를 처음 등록할 때 가져온 과거 글은 알림 대상에서 제외합니다.
+
+> 운영 규모(구독 사이트 약 90개, 하루 약 1,400회 수집)에서는 상태의 원본이 이미 PostgreSQL에 있으므로, Redis·Celery를 두면 같은 상태를 휘발성 큐에 한 번 더 복제하는 셈이었습니다. 브로커를 걷어 내 컨테이너 4개(Redis, Beat, 워커 2개)를 워커 1개로 줄였고, 대기열 상태를 SQL로 바로 조회할 수 있습니다.
 
 ### 외부 URL 안전성
 
@@ -85,18 +89,13 @@ AI가 게시글을 직접 생성하거나 DB에 저장하지 않습니다. AI는
 flowchart LR
     APP[Flutter App] -->|HTTPS / JWT| NGINX[Nginx]
     NGINX --> API[FastAPI]
-    API --> DB[(PostgreSQL)]
-    API -->|작업 등록| REDIS[(Redis)]
+    API -->|구독 저장 · 수집 요청| DB[(PostgreSQL)]
 
-    BEAT[Celery Beat] --> REDIS
-    REDIS --> CRAWLER[크롤링 워커]
-    CRAWLER --> WEB[공개 웹사이트]
-    CRAWLER -. 필요한 경우 .-> LLM[OpenAI / Gemini]
-    CRAWLER --> DB
-
-    DB --> NOTIFY[알림 워커]
-    REDIS --> NOTIFY
-    NOTIFY --> FCM[Firebase Cloud Messaging]
+    DB <-->|due 사이트 점유 · 결과 저장| WORKER[워커]
+    WORKER --> WEB[공개 웹사이트]
+    WORKER -. 필요한 경우 .-> LLM[OpenAI / Gemini]
+    DB -->|알림 outbox| WORKER
+    WORKER --> FCM[Firebase Cloud Messaging]
     FCM --> APP
 ```
 
@@ -104,8 +103,8 @@ flowchart LR
 | --- | --- | --- |
 | 클라이언트 | Flutter, Provider, Dio | 인증, 구독, 피드, 즐겨찾기, 설정 화면 |
 | API | FastAPI, Pydantic, Gunicorn | 인증과 REST API, 입력·응답 계약 관리 |
-| 데이터 | PostgreSQL | 사용자, 구독, 공지, 추출 규칙, 실행·알림 이벤트 저장 |
-| 비동기 작업 | Redis, Celery, Celery Beat | 사이트 분석, 예약 수집, 알림 전달과 복구 |
+| 데이터 | PostgreSQL | 사용자, 구독, 공지, 추출 규칙, 실행·알림 이벤트 저장, 작업 대기열 |
+| 비동기 작업 | Python 워커 (PostgreSQL 기반) | 사이트 분석, 예약 수집, 알림 전달과 복구 |
 | 수집 | Playwright, HTTPX, Requests, BeautifulSoup | 동적 페이지 관찰, 요청 재현, HTML·JSON 추출 |
 | AI | OpenAI 또는 Gemini | 모호한 후보 선택, 규칙 제안, 신규 결과 평가 |
 | 인프라 | Docker Compose, Nginx, Firebase Admin SDK | 서비스 실행, TLS 종단, 모바일 푸시 |
@@ -121,7 +120,7 @@ NoticeStore/
 ├── services/         # 알림·스케줄 관련 서비스
 ├── migrations/       # 운영 DB 변경 스크립트
 ├── tests/            # 백엔드 단위·회귀 테스트
-├── celery_app.py     # 수집·알림 태스크와 스케줄
+├── worker.py         # 수집·알림 워커와 정규 수집 일정
 ├── main.py           # FastAPI 애플리케이션 진입점
 └── docker-compose.yml
 ```
