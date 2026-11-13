@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import requests
 
-from dataController.scraper.scrape_auto import run_full_scrape
+from dataController.scraper.pipeline.runner import run_full_scrape
 
 
 class CandidateExtractionFallbackTests(unittest.IsolatedAsyncioTestCase):
@@ -29,31 +29,31 @@ class CandidateExtractionFallbackTests(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch(
-                "dataController.scraper.scrape_auto.expand_url",
+                "dataController.scraper.pipeline.runner.expand_url",
                 return_value="https://public.example/notices",
             ),
             patch(
-                "dataController.scraper.scrape_auto.find_api",
+                "dataController.scraper.pipeline.runner.find_api",
                 new=AsyncMock(return_value=selected),
             ),
             patch(
-                "dataController.scraper.scrape_auto.safe_request",
+                "dataController.scraper.pipeline.runner.safe_request",
                 return_value=blocked_response,
             ),
             patch(
-                "dataController.scraper.scrape_auto.notice_repo."
+                "dataController.scraper.pipeline.runner.notice_repo."
                 "select_processing_state",
                 return_value=None,
             ),
             patch(
-                "dataController.scraper.scrape_auto.notice_repo.create_crawl_run",
+                "dataController.scraper.pipeline.runner.notice_repo.create_crawl_run",
                 return_value=23,
             ),
             patch(
-                "dataController.scraper.scrape_auto.notice_repo.finish_crawl_run",
+                "dataController.scraper.pipeline.runner.notice_repo.finish_crawl_run",
             ) as finish_run,
             patch(
-                "dataController.scraper.scrape_auto.notice_repo."
+                "dataController.scraper.pipeline.runner.notice_repo."
                 "update_site_crawl_state",
             ) as update_state,
         ):
@@ -101,43 +101,43 @@ class CandidateExtractionFallbackTests(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch(
-                "dataController.scraper.scrape_auto.expand_url",
+                "dataController.scraper.pipeline.runner.expand_url",
                 return_value="https://public.example/notices",
             ),
             patch(
-                "dataController.scraper.scrape_auto.find_api",
+                "dataController.scraper.pipeline.runner.find_api",
                 new=AsyncMock(return_value=selected),
             ),
             patch(
-                "dataController.scraper.scrape_auto.safe_request",
+                "dataController.scraper.pipeline.runner.safe_request",
             ) as safe_request,
             patch(
-                "dataController.scraper.scrape_auto.notice_repo."
+                "dataController.scraper.pipeline.runner.notice_repo."
                 "select_processing_state",
                 return_value=None,
             ),
             patch(
-                "dataController.scraper.scrape_auto.notice_repo.create_crawl_run",
+                "dataController.scraper.pipeline.runner.notice_repo.create_crawl_run",
                 return_value=21,
             ),
             patch(
-                "dataController.scraper.scrape_auto.notice_repo.finish_crawl_run",
+                "dataController.scraper.pipeline.runner.notice_repo.finish_crawl_run",
             ),
             patch(
-                "dataController.scraper.scrape_auto.decide_observation",
+                "dataController.scraper.pipeline.runner.decide_observation",
                 return_value="unchanged",
             ),
             patch(
-                "dataController.scraper.scrape_auto."
+                "dataController.scraper.pipeline.runner."
                 "_refresh_notice_identity_decision",
                 return_value="unchanged",
             ),
             patch(
-                "dataController.scraper.scrape_auto.get_recent_info",
+                "dataController.scraper.pipeline.runner.get_recent_info",
                 return_value={"notices": [{"title": "기존 공지"}]},
             ),
             patch(
-                "dataController.scraper.scrape_auto.notice_repo."
+                "dataController.scraper.pipeline.runner.notice_repo."
                 "activate_site_after_successful_sync",
             ),
         ):
@@ -184,47 +184,47 @@ class CandidateExtractionFallbackTests(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch(
-                "dataController.scraper.scrape_auto.expand_url",
+                "dataController.scraper.pipeline.runner.expand_url",
                 return_value="https://public.example/notices",
             ) as expand_url,
             patch(
-                "dataController.scraper.scrape_auto.find_api",
+                "dataController.scraper.pipeline.runner.find_api",
                 new=AsyncMock(return_value=selected),
             ) as find_api,
             patch(
-                "dataController.scraper.scrape_auto.safe_request",
+                "dataController.scraper.pipeline.runner.safe_request",
                 side_effect=[
                     requests.exceptions.ConnectionError("manifest unavailable"),
                     second_response,
                 ],
             ) as safe_request,
             patch(
-                "dataController.scraper.scrape_auto.notice_repo."
+                "dataController.scraper.pipeline.runner.notice_repo."
                 "select_processing_state",
                 return_value=None,
             ),
             patch(
-                "dataController.scraper.scrape_auto.notice_repo.create_crawl_run",
+                "dataController.scraper.pipeline.runner.notice_repo.create_crawl_run",
                 side_effect=[11, 12],
             ),
             patch(
-                "dataController.scraper.scrape_auto.notice_repo.finish_crawl_run",
+                "dataController.scraper.pipeline.runner.notice_repo.finish_crawl_run",
             ) as finish_run,
             patch(
-                "dataController.scraper.scrape_auto.decide_observation",
+                "dataController.scraper.pipeline.runner.decide_observation",
                 return_value="unchanged",
             ),
             patch(
-                "dataController.scraper.scrape_auto."
+                "dataController.scraper.pipeline.runner."
                 "_refresh_notice_identity_decision",
                 return_value="unchanged",
             ),
             patch(
-                "dataController.scraper.scrape_auto.get_recent_info",
+                "dataController.scraper.pipeline.runner.get_recent_info",
                 return_value={"notices": [{"title": "기존 공지"}]},
             ),
             patch(
-                "dataController.scraper.scrape_auto.notice_repo."
+                "dataController.scraper.pipeline.runner.notice_repo."
                 "activate_site_after_successful_sync",
             ),
         ):

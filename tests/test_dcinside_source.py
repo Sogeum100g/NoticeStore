@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from urllib.parse import parse_qs, urlsplit
 
-from dataController.scraper.dcinside_source import (
+from dataController.scraper.sites.dcinside import (
     gallery_list_id, preserve_list_filter, validate_list_response,
 )
 from dataController.selector.detect_api_auto import (

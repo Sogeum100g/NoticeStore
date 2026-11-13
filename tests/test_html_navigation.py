@@ -2,13 +2,11 @@ import unittest
 
 from bs4 import BeautifulSoup
 
-from dataController.scraper.declarative_rule_executor import execute_extractor_rule
-from dataController.scraper.deterministic_extractor import (
-    extract_notices_deterministically,
-)
-from dataController.scraper.extraction_agent_contracts import ExtractorRuleV1
-from dataController.scraper.html_navigation import resolve_html_navigation_url
-from dataController.scraper.rule_candidate_adapter import (
+from dataController.scraper.extraction.rules.executor import execute_extractor_rule
+from dataController.scraper.extraction.deterministic import extract_notices_deterministically
+from dataController.scraper.extraction.rules.contracts import ExtractorRuleV1
+from dataController.scraper.navigation.html import resolve_html_navigation_url
+from dataController.scraper.extraction.rules.adapter import (
     build_rule_based_candidate,
 )
 

@@ -2,7 +2,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from dataController.scraper.extraction_agent_client import (
+from dataController.scraper.agent.client import (
     StructuredAgentCallError,
     _call_gemini_structured,
     _call_openai_structured,
@@ -10,9 +10,8 @@ from dataController.scraper.extraction_agent_client import (
     generate_extractor_rule_sync,
     select_source_view_sync,
 )
-from dataController.scraper.extraction_agent_contracts import (
+from dataController.scraper.agent.contracts import (
     EvaluatedNoticeEvidenceV2,
-    ExtractorRuleV1,
     ResultEvaluationRequestV2,
     ResultEvaluationV2,
     RuleValidationMetrics,
@@ -22,7 +21,8 @@ from dataController.scraper.extraction_agent_contracts import (
     SourceViewSelectionRequestV1,
     SourceViewSelectionV1,
 )
-from dataController.scraper.structure_sampler import StructureSample
+from dataController.scraper.extraction.rules.contracts import ExtractorRuleV1
+from dataController.scraper.views.structure_sampler import StructureSample
 
 
 def generated_rule(evidence_id: str = "html-group-0") -> ExtractorRuleV1:
@@ -148,14 +148,14 @@ def view_selection_request() -> SourceViewSelectionRequestV1:
 
 class OpenAIExtractionAgentTests(unittest.TestCase):
     @patch.dict(
-        "dataController.scraper.extraction_agent_client.os.environ",
+        "dataController.scraper.agent.client.os.environ",
         {
             "OPENAI_API_KEY_RESULT_EVALUATOR": "evaluation-key",
             "OPENAI_RESULT_EVALUATOR_MODEL": "gpt-4.1-mini",
         },
         clear=True,
     )
-    @patch("dataController.scraper.extraction_agent_client.OpenAI")
+    @patch("dataController.scraper.agent.client.OpenAI")
     def test_invalid_contract_retains_usage_and_cached_cost(self, openai_mock):
         openai_mock.return_value.chat.completions.create.return_value = (
             SimpleNamespace(
@@ -205,14 +205,14 @@ class OpenAIExtractionAgentTests(unittest.TestCase):
         self.assertAlmostEqual(usage["cost"], 0.081)
 
     @patch.dict(
-        "dataController.scraper.extraction_agent_client.os.environ",
+        "dataController.scraper.agent.client.os.environ",
         {
             "OPENAI_API_KEY_RESULT_EVALUATOR": "evaluation-key",
             "OPENAI_RESULT_EVALUATOR_MODEL": "gpt-4.1-mini",
         },
         clear=True,
     )
-    @patch("dataController.scraper.extraction_agent_client.OpenAI")
+    @patch("dataController.scraper.agent.client.OpenAI")
     def test_refusal_retains_usage_and_finish_reason(self, openai_mock):
         openai_mock.return_value.chat.completions.create.return_value = (
             SimpleNamespace(
@@ -243,7 +243,7 @@ class OpenAIExtractionAgentTests(unittest.TestCase):
         self.assertEqual(raised.exception.usage["finish_reason"], "stop")
 
     @patch.dict(
-        "dataController.scraper.extraction_agent_client.os.environ",
+        "dataController.scraper.agent.client.os.environ",
         {
             "LLM_PROVIDER": "openai",
             "OPENAI_API_KEY_API_SELECTOR": "selector-key",
@@ -252,7 +252,7 @@ class OpenAIExtractionAgentTests(unittest.TestCase):
         },
         clear=True,
     )
-    @patch("dataController.scraper.extraction_agent_client.OpenAI")
+    @patch("dataController.scraper.agent.client.OpenAI")
     def test_view_selector_can_only_choose_supplied_candidate(self, openai_mock):
         selection = SourceViewSelectionV1(
             version=1,
@@ -290,7 +290,7 @@ class OpenAIExtractionAgentTests(unittest.TestCase):
         self.assertEqual(result.value.strategy, "table_region_preserving")
 
     @patch(
-        "dataController.scraper.extraction_agent_client._call_structured"
+        "dataController.scraper.agent.client._call_structured"
     )
     def test_view_selector_rejects_fabricated_candidate(self, call_mock):
         call_mock.return_value = SimpleNamespace(
@@ -309,7 +309,7 @@ class OpenAIExtractionAgentTests(unittest.TestCase):
             select_source_view_sync(view_selection_request())
 
     @patch.dict(
-        "dataController.scraper.extraction_agent_client.os.environ",
+        "dataController.scraper.agent.client.os.environ",
         {
             "LLM_PROVIDER": "openai",
             "OPENAI_API_KEY_RULE_EXTRACTOR": "rule-key",
@@ -318,7 +318,7 @@ class OpenAIExtractionAgentTests(unittest.TestCase):
         },
         clear=True,
     )
-    @patch("dataController.scraper.extraction_agent_client.OpenAI")
+    @patch("dataController.scraper.agent.client.OpenAI")
     def test_rule_extractor_uses_dedicated_structured_output(self, openai_mock):
         response = SimpleNamespace(
             id="resp-rule",
@@ -360,7 +360,7 @@ class OpenAIExtractionAgentTests(unittest.TestCase):
         self.assertIn("예상 비용=₩0.2160", usage_log)
 
     @patch.dict(
-        "dataController.scraper.extraction_agent_client.os.environ",
+        "dataController.scraper.agent.client.os.environ",
         {
             "LLM_PROVIDER": "openai",
             "OPENAI_API_KEY_RULE_EXTRACTOR": "rule-key",
@@ -368,7 +368,7 @@ class OpenAIExtractionAgentTests(unittest.TestCase):
         },
         clear=True,
     )
-    @patch("dataController.scraper.extraction_agent_client.OpenAI")
+    @patch("dataController.scraper.agent.client.OpenAI")
     def test_rule_extractor_rejects_fabricated_evidence_id(self, openai_mock):
         response = SimpleNamespace(
             id="resp-fabricated",
@@ -395,7 +395,7 @@ class OpenAIExtractionAgentTests(unittest.TestCase):
             )
 
     @patch.dict(
-        "dataController.scraper.extraction_agent_client.os.environ",
+        "dataController.scraper.agent.client.os.environ",
         {
             "LLM_PROVIDER": "openai",
             "OPENAI_API_KEY_RESULT_EVALUATOR": "evaluation-key",
@@ -404,7 +404,7 @@ class OpenAIExtractionAgentTests(unittest.TestCase):
         },
         clear=True,
     )
-    @patch("dataController.scraper.extraction_agent_client.OpenAI")
+    @patch("dataController.scraper.agent.client.OpenAI")
     def test_result_evaluator_uses_separate_key_and_contract(self, openai_mock):
         evaluation = ResultEvaluationV2(
             version=2,
@@ -455,7 +455,7 @@ class OpenAIExtractionAgentTests(unittest.TestCase):
 
 class GeminiExtractionAgentTests(unittest.TestCase):
     @patch.dict(
-        "dataController.scraper.extraction_agent_client.os.environ",
+        "dataController.scraper.agent.client.os.environ",
         {
             "GEMINI_API_KEY_RESULT_EVALUATOR": "evaluation-key",
             "GEMINI_RESULT_EVALUATOR_MODEL": "models/gemini-evaluator",
@@ -463,7 +463,7 @@ class GeminiExtractionAgentTests(unittest.TestCase):
         clear=True,
     )
     @patch(
-        "dataController.scraper.extraction_agent_client._create_gemini_client"
+        "dataController.scraper.agent.client._create_gemini_client"
     )
     def test_gemini_result_evaluator_uses_json_schema(self, create_client_mock):
         create_client_mock.return_value.interactions.create.return_value = (
