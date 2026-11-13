@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
+import 'package:provider/provider.dart'; // 💡 Provider 패키지 임포트
 import '../../../providers/auth_provider.dart';
 
 import '../settings_wrapper.dart';
@@ -9,12 +9,14 @@ import 'how_to_use_application.dart';
 import 'policy_screen.dart';
 import 'recommend_site_showcase_screen.dart';
 
+// 💡 문의 관련 화면 임포트
 import 'inquiry_submit_screen.dart';
 import 'inquiry_history_screen.dart';
 
 class HelpManagerScreen extends StatelessWidget {
   const HelpManagerScreen({super.key});
 
+  // 1. 공통 내비게이션 함수 적용: 하단 탭 인덱스 전달 기능 포함
   Future<void> _navigateToSubScreen(BuildContext context, Widget screen) async {
     final int? targetIndex = await Navigator.push<int>(
       context,
@@ -27,6 +29,7 @@ class HelpManagerScreen extends StatelessWidget {
       ),
     );
 
+    // 결과값(index)이 있고, 현재 '설정' 탭(4)이 아닐 때 부모에게 팝하여 전달
     if (targetIndex != null && targetIndex != 4) {
       if (context.mounted) {
         Navigator.pop(context, targetIndex);
@@ -34,6 +37,7 @@ class HelpManagerScreen extends StatelessWidget {
     }
   }
 
+  // 🚨 회원탈퇴 다이얼로그 및 실행 로직 추가
   void _showWithdrawDialog(BuildContext context) {
     showDialog(
       context: context,
@@ -51,8 +55,9 @@ class HelpManagerScreen extends StatelessWidget {
             ),
             TextButton(
               onPressed: () async {
-                Navigator.pop(dialogContext);
+                Navigator.pop(dialogContext); // 다이얼로그 먼저 닫기
 
+                // AuthProvider를 통해 탈퇴 API 호출
                 final authProvider = context.read<AuthProvider>();
                 final bool success = await authProvider.deleteAccount();
 
@@ -60,6 +65,7 @@ class HelpManagerScreen extends StatelessWidget {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(content: Text('회원탈퇴가 완료되었습니다. 이용해 주셔서 감사합니다.')),
                   );
+                  // 💡 참고: Provider의 상태가 변경되면서 MainWrapper에 의해 로그인 화면으로 자동 전환됩니다.
                 } else if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(content: Text('회원탈퇴 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.')),
@@ -101,7 +107,17 @@ class HelpManagerScreen extends StatelessWidget {
               '작동하지 않는 사이트 등 이용 중 불편한 점이나 건의사항을 알려주세요.',
               const InquirySubmitScreen()
           ),
+          // _buildContactTile(
+          //     context,
+          //     Icons.history,
+          //     '나의 문의 내역',
+          //     '내가 남긴 문의와 답변을 확인합니다.',
+          //     const InquiryHistoryScreen()
+          // ),
 
+          // ---------------------------------------------------
+          // 🚀 신규 추가: 계정 관리 섹션 (회원탈퇴)
+          // ---------------------------------------------------
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 24.0),
             child: Divider(thickness: 1, color: Color(0xFFF0F0F0)),
@@ -185,6 +201,7 @@ class HelpManagerScreen extends StatelessWidget {
     );
   }
 
+  // 🚀 회원탈퇴 전용 타일 위젯 (디자인 통일성을 위해 별도 분리)
   Widget _buildAccountActionTile(BuildContext context) {
     return ListTile(
       contentPadding: EdgeInsets.zero,

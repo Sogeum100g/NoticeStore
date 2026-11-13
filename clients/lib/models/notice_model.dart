@@ -1,3 +1,4 @@
+// notice_model.dart 예시
 class Notice {
   final int id;
   final String title;

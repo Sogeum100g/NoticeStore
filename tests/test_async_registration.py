@@ -75,7 +75,7 @@ class AsyncSiteRegistrationTests(unittest.IsolatedAsyncioTestCase):
             "https://public.example/notices",
         )
 
-    async def test_add_existing_active_site_returns_completed_state(self):
+    async def test_add_existing_active_site_waits_for_fresh_user_snapshot(self):
         request = SiteRequest(
             url="https://public.example/notices",
             alias="학교 공지",
@@ -111,16 +111,16 @@ class AsyncSiteRegistrationTests(unittest.IsolatedAsyncioTestCase):
             patch(
                 "routers.subscription_router.get_user_site_status",
                 return_value={
-                    "crawl_status": "active",
-                    "registration_completed": True,
+                    "crawl_status": "pending",
+                    "registration_completed": False,
                 },
             ),
         ):
             result = await add_new_site(request=request, user_id=9)
 
-        self.assertEqual(result["message"], "ACTIVE")
-        self.assertEqual(result["crawl_status"], "active")
-        self.assertTrue(result["registration_completed"])
+        self.assertEqual(result["message"], "PENDING")
+        self.assertEqual(result["crawl_status"], "pending")
+        self.assertFalse(result["registration_completed"])
 
     async def test_pending_site_queue_failure_is_exposed_as_failed_state(self):
         request = SiteRequest(
@@ -174,12 +174,9 @@ class AsyncSiteRegistrationTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(raised.exception.status_code, 503)
         self.assertEqual(raised.exception.detail, "CRAWL_QUEUE_UNAVAILABLE")
-        update_state.assert_called_once_with(
-            42,
-            crawl_status="failed",
-            validation_error_code="CRAWL_QUEUE_UNAVAILABLE",
-            validation_error="크롤링 작업을 대기열에 등록하지 못했습니다.",
-        )
+        # Existing sites are shared by other subscribers; one new
+        # subscription's queue failure must not mark the site itself failed.
+        update_state.assert_not_called()
 
     async def test_active_site_stays_registered_when_refresh_queue_is_down(self):
         request = SiteRequest(

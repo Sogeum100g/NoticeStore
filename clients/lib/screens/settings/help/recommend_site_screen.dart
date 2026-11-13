@@ -126,11 +126,12 @@ class RecommendSiteScreen extends StatelessWidget {
         required String title,
         required String description,
         required List<String> sites,
-        required Color themeColor,
+        required Color themeColor, // 카테고리별 포인트 색상
       }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // 1. 섹션 헤더 (강조된 타이틀)
         Text(
             title,
             style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF2D2D2D))
@@ -142,25 +143,28 @@ class RecommendSiteScreen extends StatelessWidget {
         ),
         const SizedBox(height: 16),
 
+        // 2. 정보 표시 전용 태그들
         Wrap(
           spacing: 8,
           runSpacing: 8,
           children: sites.map((site) => Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             decoration: BoxDecoration(
+              // 배경은 아주 연하게, 테두리는 없이 처리하여 '라벨' 느낌 강조
               color: themeColor.withOpacity(0.12),
-              borderRadius: BorderRadius.circular(6),
+              borderRadius: BorderRadius.circular(6), // 약간 각진 모서리가 더 정보 위젯답습니다.
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                // 작은 불렛 포인트 추가 (정보임을 명시)
                 Icon(Icons.circle, size: 4, color: themeColor.withOpacity(0.6)),
                 const SizedBox(width: 6),
                 Text(
                   site,
                   style: TextStyle(
                     fontSize: 13,
-                    color: themeColor.withOpacity(0.8),
+                    color: themeColor.withOpacity(0.8), // 텍스트를 진하게 하여 시인성 확보
                     fontWeight: FontWeight.w600,
                   ),
                 ),

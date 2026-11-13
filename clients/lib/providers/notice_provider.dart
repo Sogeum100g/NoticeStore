@@ -12,34 +12,53 @@ import '../core/utils/notice_chronology.dart';
 
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 
+// 1. 클래스 상단 혹은 전역에 storage 인스턴스 생성
 const storage = FlutterSecureStorage();
 
+// 💡 1. Isolate에서 실행될 최상위 파싱 함수 (클래스 외부에 위치해야 합니다)
+// 💡 백그라운드 스레드(Isolate)에서 실행될 독립적인 함수입니다.
+// Isolate는 단 하나의 인자만 받을 수 있으므로 Map을 이용해 필요한 데이터를 묶어서 전달받습니다.
+// 💡 1. Isolate에서 실행될 최상위 파싱 함수 (클래스 외부에 위치해야 합니다)
+// 💡 백그라운드 스레드(Isolate)에서 실행될 독립적인 함수입니다.
 Map<String, List<Map<String, dynamic>>> _parseNoticesInBackground(
   Map<String, dynamic> args,
 ) {
+  // 1. 전달받은 데이터 압축 해제
   final String responseBody = args['responseBody'];
+  // 주의: 이전 단계(fetchNoticesFromServer)에서 siteStatusMap의 Key를
+  // 반드시 url이 아닌 site_id(String)로 변경해서 넘겨주어야 이 코드가 정상 작동합니다.
   final Map<String, dynamic> siteStatusMap = args['siteStatusMap'];
   final Map<String, List<Map<String, dynamic>>> grouped = args['grouped'];
 
+  // 2. 무거운 JSON 디코딩 수행
   final responseData = json.decode(responseBody);
   List<dynamic> fetchedNotices = responseData['notices'] ?? [];
 
+  // 3. 데이터 가공 및 그룹화 수행
   for (var rawItem in fetchedNotices) {
+    // Map<String, dynamic>으로 안전하게 캐스팅
     Map<String, dynamic> item = Map<String, dynamic>.from(rawItem);
 
+    // 💡 [핵심 수정 1] 개별 상세 주소(url)가 아닌, 부모 사이트의 고유 식별자(site_id)를 추출합니다.
     String siteIdStr = item['site_id']?.toString() ?? "";
 
+    // 폴더 이름(siteTitle)의 안전망(Fallback)을 설정합니다.
+    // 절대 url을 기본값으로 쓰면 안 됩니다. (무한 증식 방지)
     String siteTitle = "알 수 없는 사이트 ($siteIdStr)";
 
+    // 💡 [핵심 수정 2] 전달받은 siteStatusMap(site_id 기준)을 활용하여 부모 정보 병합
     if (siteStatusMap.containsKey(siteIdStr)) {
+      // alias(별칭)가 있으면 최우선으로 사용하고, 없으면 부모의 원래 목록 url을 폴더명으로 씁니다.
       siteTitle =
           siteStatusMap[siteIdStr]['alias'] ??
           siteStatusMap[siteIdStr]['url'].toString();
     }
 
+    // 💡 [핵심 수정 3] 찾아낸 올바른 폴더명(siteTitle)으로 그룹화 맵에 추가합니다.
     grouped.putIfAbsent(siteTitle, () => []).add(item);
   }
 
+  // 전체 응답 파싱과 사이트별 최신순 정렬을 백그라운드에서 함께 처리합니다.
   return grouped.map(
     (siteName, notices) =>
         MapEntry(siteName, NoticeChronology.sortedNewestFirst(notices)),
@@ -47,6 +66,7 @@ Map<String, List<Map<String, dynamic>>> _parseNoticesInBackground(
 }
 
 class NoticeProvider with ChangeNotifier {
+  // --- 1. 관리 변수 명세 (전부 반영) ---
   int _selectedIndex = 2;
   bool _isLoading = true;
   bool _isDataLoaded = false;
@@ -55,21 +75,25 @@ class NoticeProvider with ChangeNotifier {
   String? _pendingUrl;
   String? _ipAddress = dotenv.env['IP_ADDRESS'];
 
-  Timer? _saveTimer;
+  Timer? _saveTimer; // 💡 디바운스를 위한 타이머
   Future<void>? _fetchInFlight;
 
   Map<String, List<Map<String, dynamic>>> _favoriteFolders = {};
-  Map<String, List<String>> _siteKeywords = {};
-  Map<String, List<Map<String, dynamic>>> _notices = {};
-  Map<String, List<String>> _folderKeywords = {};
+  Map<String, List<String>> _siteKeywords = {}; // 사이트별 키워드
+  Map<String, List<Map<String, dynamic>>> _notices = {}; // 구독 공지
+  Map<String, List<String>> _folderKeywords = {}; // 폴더별 키워드
+  // 구독 폴더별 표시 개수/날짜 제한 설정. {'type': 'count'|'date', 'value': int|ISO8601 String}
   Map<String, Map<String, dynamic>> _displayLimits = {};
+  // 💡 사이트 별명을 키로 하여 {site_id, has_new}를 저장하는 맵 추가
   Map<String, Map<String, dynamic>> _siteMetadata = {};
   List<int> _subscriptionOrder = [];
   bool _isSubscriptionOrderLoaded = false;
   Future<List<int>>? _subscriptionOrderLoadInFlight;
+  // 폴더를 연 동안에는 방금 읽음 처리된 카드의 NEW 마크를 보여줍니다.
   final Map<String, Set<int>> _newBadgeHighlights = {};
   int? _pendingSubscriptionSiteId;
 
+  // --- Getters ---
   int get selectedIndex => _selectedIndex;
   bool get isLoading => _isLoading;
   String get searchQuery => _searchQuery;
@@ -80,6 +104,7 @@ class NoticeProvider with ChangeNotifier {
   String? get pendingUrl => _pendingUrl;
   int? get pendingSubscriptionSiteId => _pendingSubscriptionSiteId;
 
+  // 폴더별 표시 제한 조회 및 적용
   Map<String, dynamic>? getDisplayLimit(String siteName) =>
       _displayLimits[siteName];
 
@@ -133,6 +158,7 @@ class NoticeProvider with ChangeNotifier {
     }
   }
 
+  // 서버의 폴더 상태와 카드별 상태 중 하나라도 새 항목이면 폴더에 빨간 점을 표시합니다.
   // 두 응답이 아주 짧은 시간차로 도착해도 표시가 누락되지 않도록 둘 다 확인합니다.
   bool isSiteNew(String alias) {
     final bool serverHasNew = _siteMetadata[alias]?['has_new'] == true;
@@ -155,7 +181,8 @@ class NoticeProvider with ChangeNotifier {
     }
   }
 
-  // 이전 캐시에 메타데이터가 없으면 공지 데이터의 site_id를 사용합니다.
+  // 특정 사이트의 ID를 가져오는 Getter. 이전 버전에서 저장한 캐시에는
+  // 메타데이터가 없을 수 있으므로 공지 데이터의 site_id도 안전망으로 사용합니다.
   int? getSiteId(String alias) {
     final int? metadataSiteId = _parseSiteId(_siteMetadata[alias]?['site_id']);
     if (metadataSiteId != null) return metadataSiteId;
@@ -220,19 +247,27 @@ class NoticeProvider with ChangeNotifier {
     _pendingSubscriptionSiteId = null;
   }
 
+  // 문의하기 화면의 사이트 선택 목록에서 사용하는 사이트별 메타데이터
   List<Map<String, dynamic>> get inquirySiteMetadata =>
       _siteMetadata.values.toList(growable: false);
 
+  // 외부에서 URL을 주입할 때 호출
   void setPendingUrl(String url) {
     _pendingUrl = url;
     notifyListeners();
   }
 
+  // URL을 소모(화면에 반영)했을 때 호출
   void consumePendingUrl() {
     _pendingUrl = null;
+    // 여기서는 굳이 notifyListeners를 하지 않아도 됩니다 (필요 시 추가)
   }
 
+  // --- 2. 초기화 및 로드 함수 ---
+
+  // --- 1. 초기화 (빌드 충돌 방지) ---
   Future<void> loadSavedData() async {
+    // 💡 즉시 상태를 변경하지 않고 다음 렌더링 사이클로 미룹니다.
     Future.microtask(() {
       _isLoading = true;
       notifyListeners();
@@ -245,6 +280,7 @@ class NoticeProvider with ChangeNotifier {
     await _ensureSubscriptionOrderLoaded();
     final savedNotices = await PreferencesService.loadNotices();
     final savedSiteMetadata = await PreferencesService.loadSiteMetadata();
+    // 자동 로그인 중 시작된 서버 동기화가 먼저 끝났다면 최신 값을
     // 오래된 로컬 캐시로 덮어쓰지 않습니다.
     if (_siteMetadata.isEmpty) {
       _siteMetadata = savedSiteMetadata;
@@ -261,6 +297,9 @@ class NoticeProvider with ChangeNotifier {
     notifyListeners();
   }
 
+  // 서버에서 최신 공지 가져오기
+  // providers/notice_provider.dart
+  // --- 2. 네트워크 호출 및 파싱 (Isolate 적용) ---
   Future<void> fetchNoticesFromServer() {
     final runningFetch = _fetchInFlight;
     if (runningFetch != null) return runningFetch;
@@ -285,12 +324,14 @@ class NoticeProvider with ChangeNotifier {
         'Content-Type': 'application/json',
       };
 
+      // 1. 구독 중인 사이트 상태 가져오기
       final statusResponse = await http.get(
         Uri.parse('https://${_ipAddress}/v1/subscriptions_sites'),
         headers: headers,
       );
 
       Map<String, List<Map<String, dynamic>>> grouped = {};
+      // 💡 Isolate로 넘기기 위해 타입을 Map<String, dynamic>으로 설정합니다.
       Map<String, dynamic> siteStatusMap = {};
       final Map<String, Map<String, dynamic>> nextSiteMetadata = {};
 
@@ -301,7 +342,7 @@ class NoticeProvider with ChangeNotifier {
         for (var s in siteData) {
           String siteName = s['alias'] ?? s['url'].toString();
 
-          grouped[siteName] = [];
+          grouped[siteName] = []; // 폴더 미리 초기화
 
           nextSiteMetadata[siteName] = {
             'site_id': s['site_id'],
@@ -309,31 +350,37 @@ class NoticeProvider with ChangeNotifier {
             'notification_enabled': s['notification_enabled'] ?? false,
             'alias': s['alias'] ?? siteName,
             'url': s['url'],
+            // 💡 백엔드가 아직 crawl_status/error_code를 내려주지 않으므로 기본값(active)으로 처리합니다.
             'crawl_status': s['crawl_status'] ?? 'active',
             'error_code': s['error_code'],
             'error_message': s['error_message'],
           };
+          // 💡 [수정] url 대신 site_id를 Key로 사용합니다. (타입 오류 방지를 위해 String 변환)
           siteStatusMap[s['site_id'].toString()] = s;
         }
 
-        // 공지 API와 무관한 삭제·읽음 식별자는 구독 응답에서 즉시 반영합니다.
+        // 공지 API의 성공 여부와 무관하게 삭제/읽음 처리에 필요한 식별자를
+        // 구독 목록 응답 즉시 반영합니다.
         _siteMetadata = nextSiteMetadata;
         notifyListeners();
         await PreferencesService.saveSiteMetadata(_siteMetadata);
       }
 
+      // 2. 전체 공지 데이터 가져오기
       final response = await http.get(
         Uri.parse('https://${_ipAddress}/v1/notices'),
         headers: headers,
       );
 
       if (response.statusCode == 200) {
+        // 💡 [핵심 최적화] 메인 스레드를 멈추지 않고 백그라운드에서 파싱을 지시합니다.
         final parsedGrouped = await compute(_parseNoticesInBackground, {
           'responseBody': response.body,
           'siteStatusMap': siteStatusMap,
-          'grouped': grouped,
+          'grouped': grouped, // 1번에서 초기화한 빈 폴더 구조도 함께 넘깁니다.
         });
 
+        // 파싱이 끝나면 메인 스레드로 돌아와 상태를 업데이트합니다.
         _notices = _applySubscriptionOrder(parsedGrouped, nextSiteMetadata);
         _hasFetchedNoticesFromServer = true;
         await _saveCurrentSubscriptionOrder();
@@ -348,12 +395,16 @@ class NoticeProvider with ChangeNotifier {
     }
   }
 
+  // --- 3. 비즈니스 로직 함수 (명세 반영) ---
+
+  // --- 3. UI 조작 메서드들 (Debounce 적용) ---
   void addNoticeToFolder(String folderName, Map<String, dynamic> notice) {
     _favoriteFolders[folderName]?.add(notice);
     notifyListeners();
-    _debouncedSaveToLocal();
+    _debouncedSaveToLocal(); // 💡
   }
 
+  // 공지 이동
   void moveNoticeToOtherFolder(
     String fromFolder,
     String toFolder,
@@ -365,9 +416,10 @@ class NoticeProvider with ChangeNotifier {
     );
     _favoriteFolders[toFolder]?.add(notice);
     notifyListeners();
-    _debouncedSaveToLocal();
+    _debouncedSaveToLocal(); // 💡
   }
 
+  // --- 4. 디스크 I/O 최적화 (Debouncing) ---
   void _debouncedSaveToLocal() {
     if (!_isDataLoaded) return;
 
@@ -384,6 +436,7 @@ class NoticeProvider with ChangeNotifier {
     });
   }
 
+  // 구독 탭 이름 변경 (async인 이유: SharedPreferences 파일 쓰기 때문)
   Future<void> renameSubscriptionAlias(String oldName, String newName) async {
     if (oldName == newName || newName.isEmpty || _notices.containsKey(newName))
       return;
@@ -400,6 +453,7 @@ class NoticeProvider with ChangeNotifier {
         _displayLimits[newName] = displayLimit;
         await PreferencesService.saveDisplayLimits(_displayLimits);
       }
+      // SharedPreferences에 별명 영구 저장
       if (data.isNotEmpty) {
         await PreferencesService.saveAlias(data[0]['url'].toString(), newName);
       }
@@ -408,6 +462,7 @@ class NoticeProvider with ChangeNotifier {
     notifyListeners();
   }
 
+  // 키워드 자동 분류
   void autoCategorizeToFavorites() {
     _folderKeywords.forEach((folderName, keywords) {
       if (keywords.isEmpty) return;
@@ -427,6 +482,7 @@ class NoticeProvider with ChangeNotifier {
     notifyListeners();
   }
 
+  // --- 공통: 로컬 저장 ---
   Future<void> _saveToLocal() async {
     if (!_isDataLoaded) return;
     await Future.wait([
@@ -439,11 +495,13 @@ class NoticeProvider with ChangeNotifier {
     ]);
   }
 
+  // 검색어 업데이트
   void updateSearchQuery(String query) {
     _searchQuery = query;
     notifyListeners();
   }
 
+  // 탭 변경
   void setSelectedIndex(int index) {
     _selectedIndex = index;
     notifyListeners();
@@ -452,16 +510,20 @@ class NoticeProvider with ChangeNotifier {
   /// site_id를 기반으로 현재 메모리에 저장된 사이트 별명(alias)을 찾습니다.
   String? _getAliasBySiteId(int siteId) {
     try {
+      // _siteMetadata의 모든 엔트리를 순회하며 site_id가 일치하는 Key(alias)를 찾습니다.
       return _siteMetadata.entries
           .firstWhere((entry) => _parseSiteId(entry.value['site_id']) == siteId)
           .key;
     } catch (e) {
+      // 일치하는 ID가 없을 경우 null을 반환합니다.
       debugPrint("⚠️ [Provider] ID $siteId에 해당하는 별명을 찾을 수 없습니다.");
       return null;
     }
   }
 
+  // --- 신규 데이터 수집 완료 시 처리 로직 ---
   void onFetchComplete(List<Map<String, dynamic>> fetchedData, int siteId) {
+    // siteId를 통해 alias를 찾는 로직 추가 필요
     final String? alias = _getAliasBySiteId(siteId);
     if (alias == null) return;
 
@@ -469,11 +531,12 @@ class NoticeProvider with ChangeNotifier {
 
     if (fetchedData.isEmpty) return;
 
+    // 1. 해당 별명을 키로 가지는 리스트가 없으면 생성
     if (!_notices.containsKey(alias)) {
       _notices[alias] = [];
     }
 
-    // 서버 공지 ID를 우선 사용해 중복을 확인하고 신규 상태를 부여합니다.
+    // 2. 서버의 공지 ID를 우선 사용해 중복을 확인하고 신규 상태를 부여합니다.
     int addedCount = 0;
     for (final rawItem in fetchedData) {
       final item = Map<String, dynamic>.from(rawItem);
@@ -490,6 +553,7 @@ class NoticeProvider with ChangeNotifier {
       }
     }
 
+    // 3. 실제 추가된 항목이 있을 때 폴더 빨간 점도 함께 켭니다.
     if (addedCount > 0) {
       _notices[alias] = NoticeChronology.sortedNewestFirst(_notices[alias]!);
       _siteMetadata[alias]?['has_new'] = true;
@@ -498,6 +562,7 @@ class NoticeProvider with ChangeNotifier {
     }
   }
 
+  // NoticeProvider.dart 내부에 추가
   Future<String> registerNewSite(
     String url,
     String alias, {
@@ -507,7 +572,7 @@ class NoticeProvider with ChangeNotifier {
       final String? token = await storage.read(key: "jwt_token");
 
       if (token == null) {
-        return "NEED_LOGIN";
+        return "NEED_LOGIN"; // 로그인 필요
       }
 
       final response = await http
@@ -661,22 +726,27 @@ class NoticeProvider with ChangeNotifier {
     return "CANCELLED";
   }
 
+  // --- 1. 개별 공지 삭제 함수 ---
   Future<void> deleteIndividualNotice(
     String siteName,
     int noticeId,
     String userToken,
   ) async {
+    // 1. 로컬 환경의 FastAPI 서버 주소 (안드로이드 에뮬레이터 기준 10.0.2.2 사용)
+    // 실제 서비스 시에는 환경 변수(dotenv 등)로 관리하는 것이 좋습니다.
     final url = Uri.parse('https://${_ipAddress}/v1/notices/$noticeId');
 
     try {
+      // 2. 서버로 DELETE 요청 전송 (JWT 토큰 포함)
       final response = await http.delete(
         url,
         headers: {
           'Authorization':
-              'Bearer $userToken',
+              'Bearer $userToken', // Depends(get_current_user_id) 통과를 위해 필요
         },
       );
 
+      // 3. 서버 통신 성공(200 OK) 시에만 로컬 UI 업데이트 수행
       if (response.statusCode == 200) {
         if (_notices.containsKey(siteName)) {
           _notices[siteName]!.removeWhere(
@@ -687,28 +757,36 @@ class NoticeProvider with ChangeNotifier {
           debugPrint("✅ 백엔드 및 로컬 항목 삭제 완료: $noticeId");
         }
       } else {
+        // 400, 500 등 서버 에러 발생 시 처리
         debugPrint("❌ 서버 삭제 실패: 상태 코드 ${response.statusCode}");
+        // TODO: 사용자에게 "삭제에 실패했습니다"라는 SnackBar 또는 Dialog 띄우기
       }
     } catch (e) {
+      // 네트워크 단절 등 예외 상황 처리
       debugPrint("❌ 네트워크 API 통신 오류 발생: $e");
     }
   }
 
+  // --- 2. 구독 탭 폴더 순서 변경 ---
   Future<void> reorderSubscriptions(int oldIndex, int newIndex) async {
     if (oldIndex < newIndex) {
       newIndex -= 1;
     }
 
+    // 1. 현재 키(사이트 별명/이름) 순서를 리스트로 추출 [cite: 2026-02-15]
     List<String> keys = _notices.keys.toList();
 
+    // 2. 리스트 내 순서 변경 [cite: 2026-02-15]
     final String movedKey = keys.removeAt(oldIndex);
     keys.insert(newIndex, movedKey);
 
+    // 3. 변경된 순서대로 새로운 Map 재구성 (순서 보존 핵심) [cite: 2026-02-15]
     Map<String, List<Map<String, dynamic>>> reorderedMap = {};
     for (var key in keys) {
       reorderedMap[key] = _notices[key]!;
     }
 
+    // 4. 전체 데이터 교체 및 알림 [cite: 2026-02-15]
     _notices = reorderedMap;
     notifyListeners();
     await _saveCurrentSubscriptionOrder();
@@ -799,7 +877,9 @@ class NoticeProvider with ChangeNotifier {
     await PreferencesService.saveSubscriptionOrder(order);
   }
 
+  // --- 3. 구독 탭 폴더 삭제 함수 (서버 연동 및 낙관적 업데이트 적용) ---
   Future<bool> deleteSubscription(String targetAlias) async {
+    // 1. 서버 통신에 필요한 식별자(site_id) 및 인증 토큰 획득
     final String? token = await PreferencesService.getAuthToken();
 
     if (token == null || token.isEmpty) {
@@ -817,6 +897,7 @@ class NoticeProvider with ChangeNotifier {
       return false;
     }
 
+    // 2. 로컬 저장소(SharedPreferences) 키 찾기 (기존 로직 유지)
     final prefs = await SharedPreferences.getInstance();
     final allKeys = prefs.getKeys();
     String? targetUrl;
@@ -830,21 +911,26 @@ class NoticeProvider with ChangeNotifier {
       }
     }
 
+    // 3. 낙관적 업데이트를 위한 데이터 백업
     final bool backupHasKey = _notices.containsKey(targetAlias);
     final List<Map<String, dynamic>>? backupNotices = _notices[targetAlias];
     final Map<String, dynamic>? backupMetadata = _siteMetadata[targetAlias];
     final Map<String, dynamic>? backupDisplayLimit =
         _displayLimits[targetAlias];
 
+    // 4. UI 즉시 반영: 서버 응답을 기다리지 않고 메모리에서 먼저 삭제하여 체감 속도 향상
     if (backupHasKey || backupMetadata != null) {
       _notices.remove(targetAlias);
-      _siteMetadata.remove(targetAlias);
+      _siteMetadata.remove(targetAlias); // 메타데이터도 찌꺼기가 남지 않게 함께 지워줍니다.
       _newBadgeHighlights.remove(targetAlias);
       _displayLimits.remove(targetAlias);
       notifyListeners();
     }
 
     try {
+      // 5. 실제 서버(DB)에 삭제 요청 전송
+      // 💡 [데이터 부족 안내] 삭제를 위한 정확한 API 엔드포인트는 백엔드 구현에 따라 다를 수 있습니다.
+      // RESTful 표준 및 기존 코드를 참고하여 임의로 '/subscriptions/$siteId' 로 작성했습니다.
       final response = await http.delete(
         Uri.parse('https://${_ipAddress}/v1/subscriptions/$siteId'),
         headers: {
@@ -853,20 +939,25 @@ class NoticeProvider with ChangeNotifier {
         },
       );
 
+      // 6. 서버 응답 확인
       if (response.statusCode == 200 || response.statusCode == 204) {
+        // 서버 DB에서 성공적으로 삭제된 것이 확인되면, 기기의 SharedPreferences에서도 영구 삭제
         if (targetUrl != null) {
           await prefs.remove(targetUrl);
         }
         await PreferencesService.saveDisplayLimits(_displayLimits);
-        await _saveToLocal();
+        await _saveToLocal(); // 로컬 파일 갱신
         debugPrint("✅ 서버 및 로컬에서 '$targetAlias' 구독 삭제 완료");
         return true;
       } else {
+        // HTTP 상태 코드가 실패를 가리키면 예외를 발생시킴
         throw Exception('서버 측 삭제 실패 (상태 코드: ${response.statusCode})');
       }
     } catch (e) {
       debugPrint("⚠️ 통신 에러 또는 서버 삭제 실패: $e");
 
+      // 7. 에러 발생 시 롤백 (원상복구)
+      // 네트워크 연결이 끊겼거나 서버 에러 시, 화면에서 지웠던 데이터를 다시 복구시켜 데이터 유실 방지
       if (backupHasKey && backupNotices != null) {
         _notices[targetAlias] = backupNotices;
       }
@@ -921,7 +1012,12 @@ class NoticeProvider with ChangeNotifier {
     }
   }
 
+  // NoticeProvider.dart 내부에 추가할 로직
+  // 읽음 처리 함수 수정 [cite: 2026-02-17]
   Future<void> markAsRead(String siteName) async {
+    // 다시 String으로 변경
+    // 1. 이미 저장된 메타데이터에서 siteId를 찾습니다. [cite: 2026-02-17]
+    // _siteMetadata는 서버에서 사이트 목록을 가져올 때 site_id를 저장하고 있어야 합니다.
     final int? siteId = getSiteId(siteName);
 
     if (siteId == null) {
@@ -929,7 +1025,8 @@ class NoticeProvider with ChangeNotifier {
       return;
     }
 
-    // 후속 작업 실패 시 복원할 수 있도록 네트워크 요청 전에 신규 상태를 보관합니다.
+    // 비동기 토큰/HTTP 작업보다 먼저 현재 신규 상태를 스냅샷합니다.
+    // 그래야 사용자가 폴더를 빠르게 닫았을 때 highlight가 되살아나지 않습니다.
     final bool previousHasNew = _siteMetadata[siteName]?['has_new'] == true;
     final List<Map<String, dynamic>> notices = _notices[siteName] ?? [];
     final Set<int> previouslyNewNoticeIds = notices
@@ -938,7 +1035,8 @@ class NoticeProvider with ChangeNotifier {
         .whereType<int>()
         .toSet();
 
-    // 빈 Set도 폴더를 연 현재 세션에서 신규 표시를 관리 중임을 뜻합니다.
+    // 빈 Set도 현재 폴더가 열린 동안의 신규 표시 세션을 뜻합니다.
+    // 상태 응답 뒤 공지 응답이 늦게 도착해도 카드 ID를 이 Set에 합칠 수 있습니다.
     if (previousHasNew || previouslyNewNoticeIds.isNotEmpty) {
       _newBadgeHighlights[siteName] = previouslyNewNoticeIds;
     }
@@ -959,9 +1057,11 @@ class NoticeProvider with ChangeNotifier {
       notifyListeners();
     }
 
-    // 진행 중인 새로고침이 읽기 전 상태를 덮지 않도록 완료 후 다시 정리합니다.
+    // 읽음 처리와 동시에 진행 중이던 새로고침은 읽기 전 응답을 뒤늦게
+    // 덮어쓸 수 있으므로, 성공 후 해당 요청까지 합쳐서 정리합니다.
     final Future<void>? fetchToReconcile = _fetchInFlight;
 
+    // 2. 보안을 위해 저장된 JWT 토큰을 가져옵니다.
     final String? token = await storage.read(key: "jwt_token");
 
     if (token == null) {
@@ -970,6 +1070,7 @@ class NoticeProvider with ChangeNotifier {
       return;
     }
 
+    // 3. 추출한 siteId를 사용하여 API를 호출합니다.
     try {
       final response = await http.patch(
         Uri.parse('https://${_ipAddress}/v1/sites/$siteId/view'),
@@ -984,7 +1085,8 @@ class NoticeProvider with ChangeNotifier {
           await fetchToReconcile;
         }
 
-        // 늦게 끝난 새로고침이 복원한 신규 상태를 성공 시 다시 정리합니다.
+        // 읽음 요청과 새로고침이 겹쳤다면 늦게 끝난 새로고침이 과거의
+        // has_new/is_new를 다시 쓸 수 있으므로 성공 시 한 번 더 정리합니다.
         final latestNotices = _notices[siteName] ?? [];
         final latestNewNoticeIds = latestNotices
             .where(isNoticeNew)

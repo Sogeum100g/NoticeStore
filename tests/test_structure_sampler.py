@@ -208,6 +208,29 @@ class HtmlStructureSamplerTests(unittest.TestCase):
             2,
         )
 
+    def test_record_region_view_limits_sampling_to_best_repeated_group(self):
+        html = """
+        <main>
+          <ul class="notices">
+            <li><a href="/notice/2">두 번째 공지</a><time>2026-08-30</time></li>
+            <li><a href="/notice/1">첫 번째 공지</a><time>2026-08-29</time></li>
+          </ul>
+          <ul class="related">
+            <li><a href="/related/2">관련 글 둘</a></li>
+            <li><a href="/related/1">관련 글 하나</a></li>
+          </ul>
+        </main>
+        """
+
+        sample = sample_html_structure(
+            html,
+            strategy="record_region_preserving",
+        )
+
+        self.assertEqual(sample.strategy, "record_region_preserving")
+        self.assertEqual(len(sample.payload["record_groups"]), 1)
+        self.assertIn("notices", sample.payload["record_groups"][0]["suggested_selector"])
+
 
 class JsonStructureSamplerTests(unittest.TestCase):
     def test_preserves_hanwha_array_path_and_field_names(self):

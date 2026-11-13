@@ -1,3 +1,4 @@
+import logging
 import os
 import jwt
 from fastapi import Depends, HTTPException, status
@@ -10,6 +11,8 @@ from repositories.user_repo import get_user_info_by_id
 
 
 load_dotenv()
+
+logger = logging.getLogger(__name__)
 
 # 보안 설정 로드
 SECRET_KEY = os.getenv("SECRET_KEY")
@@ -47,10 +50,13 @@ def get_current_user_id(auth: HTTPAuthorizationCredentials = Depends(security)) 
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="유효하지 않은 인증 토큰입니다."
         )
-    except Exception as e:
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("인증 토큰 처리 중 예외 발생")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"인증 처리 중 서버 오류 발생: {str(e)}"
+            detail="인증 처리 중 서버 오류가 발생했습니다."
         )
 
 

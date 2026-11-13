@@ -4,6 +4,7 @@ import sys
 
 from dataController.scraper.agent import client as _implementation
 from dataController.scraper.agent.client import (
+    StructuredAgentCallError,
     StructuredAgentResponse,
     evaluate_extraction_result,
     evaluate_extraction_result_sync,
@@ -14,6 +15,7 @@ from dataController.scraper.agent.client import (
 )
 
 __all__ = [
+    "StructuredAgentCallError",
     "StructuredAgentResponse",
     "evaluate_extraction_result",
     "evaluate_extraction_result_sync",

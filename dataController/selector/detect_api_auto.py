@@ -4,6 +4,7 @@ import hashlib
 import json
 import logging
 import sys
+from copy import deepcopy
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -19,6 +20,10 @@ if str(PROJECT_ROOT) not in sys.path:
 from repositories import notice_repo
 from dataController.scraper.sites.dcinside import (
     is_recommended_list, preserve_list_filter, validate_list_response,
+)
+from dataController.scraper.extraction.single_page import (
+    SINGLE_PAGE_LIST_PRECEDENCE_VERSION,
+    analyze_single_page_update,
 )
 from dataController.security.url_safety import (
     ResponseTooLargeError,
@@ -54,6 +59,14 @@ MAX_EXTRACTION_CANDIDATE_ATTEMPTS = 3
 MAX_EVIDENCE_REASON_LENGTH = 500
 
 
+def _is_youtube_url(url: str) -> bool:
+    try:
+        hostname = (urlsplit(url or "").hostname or "").casefold()
+    except ValueError:
+        return False
+    return hostname == "youtube.com" or hostname.endswith(".youtube.com")
+
+
 def _prepare_list_candidate(candidate: Dict[str, Any], target_url: str) -> bool:
     """Keep the submitted list scope through browser redirects and cached APIs."""
     source_url = candidate.get("api_url") or ""
@@ -78,6 +91,88 @@ def _nonnegative_int(value: Any) -> Optional[int]:
     except (TypeError, ValueError):
         return None
     return parsed if parsed >= 0 else None
+
+
+def _payload_shape(value: Any) -> Any:
+    """Return a value-free, deterministic request payload signature."""
+    if isinstance(value, dict):
+        return (
+            "object",
+            tuple(
+                (str(key), _payload_shape(item))
+                for key, item in sorted(
+                    value.items(), key=lambda pair: str(pair[0])
+                )
+            ),
+        )
+    if isinstance(value, list):
+        return (
+            "array",
+            tuple(sorted({repr(_payload_shape(item)) for item in value})),
+        )
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, (int, float)):
+        return "number"
+    return "string"
+
+
+def _extractor_source_type(config: Dict[str, Any]) -> str:
+    rule = config.get("rule") or {}
+    return str(rule.get("source_type") or config.get("source_type") or "")
+
+
+def _candidate_source_type(candidate: Dict[str, Any]) -> str:
+    content_type = str(candidate.get("content_type") or "").casefold()
+    body_shape = str(candidate.get("body_shape") or "")
+    if "json" in content_type or body_shape in {"json_object", "json_array"}:
+        return "json"
+    return "html"
+
+
+def _reuse_compatible_extractor_template(
+    candidate: Dict[str, Any],
+    *,
+    site_id: int,
+) -> bool:
+    """Attach a compatible config only; request credentials stay site-local."""
+    if not (candidate.get("validation_analysis") or {}).get(
+        "has_repeated_records"
+    ):
+        return False
+
+    templates = notice_repo.select_extractor_templates_for_endpoint(
+        str(candidate.get("api_url") or ""),
+        str(candidate.get("method_type") or "GET"),
+        exclude_site_id=site_id,
+    )
+    candidate_shape = _payload_shape(candidate.get("payload") or {})
+    candidate_source_type = _candidate_source_type(candidate)
+    for template in templates:
+        config = template.get("extractor_config") or {}
+        if not config:
+            continue
+        if _payload_shape(template.get("payload") or {}) != candidate_shape:
+            continue
+        if _extractor_source_type(config) != candidate_source_type:
+            continue
+        candidate["extractor_config"] = deepcopy(config)
+        candidate["schema_hash"] = template.get("schema_hash")
+        candidate["extractor_confidence"] = template.get(
+            "extractor_confidence"
+        )
+        candidate["_reused_extractor_template"] = True
+        candidate["_extractor_template_site_id"] = template.get("site_id")
+        logger.info(
+            "♻️ 검증된 추출 설정 재사용 | source_site_id=%s | %s %s",
+            template.get("site_id"),
+            candidate.get("method_type") or "GET",
+            candidate.get("api_url"),
+        )
+        return True
+    return False
 
 
 def _redact_candidate_url(url: str) -> str:
@@ -192,23 +287,49 @@ def _record_selection_failure(
     candidates: Optional[List[Dict[str, Any]]] = None,
     error_code: str,
     run_status: str = "failed",
+    llm_usage: Optional[Dict[str, Any]] = None,
 ) -> None:
+    llm_usage = llm_usage or {}
+    create_kwargs: Dict[str, Any] = {
+        "status": "running",
+        "selection_mode": "none",
+        "processing_mode": "candidate_selection",
+        "candidate_count": candidate_count,
+        "selection_decision": selection_decision,
+        "selection_reason": selection_reason,
+        "candidate_evidence": build_candidate_evidence(candidates or []),
+    }
+    if llm_usage:
+        create_kwargs.update(
+            {
+                "llm_used": True,
+                "llm_input_tokens": llm_usage.get("input_tokens"),
+                "llm_output_tokens": llm_usage.get("output_tokens"),
+                "llm_cost": llm_usage.get("cost"),
+            }
+        )
     crawl_run_id = notice_repo.create_crawl_run(
         site_id,
-        status="running",
-        selection_mode="none",
-        processing_mode="candidate_selection",
-        candidate_count=candidate_count,
-        selection_decision=selection_decision,
-        selection_reason=selection_reason,
-        candidate_evidence=build_candidate_evidence(candidates or []),
+        **create_kwargs,
     )
-    notice_repo.finish_crawl_run(
-        crawl_run_id,
-        status=run_status,
-        error_code=error_code,
-        error_message=selection_reason,
-    )
+    finish_kwargs: Dict[str, Any] = {
+        "status": run_status,
+        "error_code": error_code,
+        "error_message": selection_reason,
+    }
+    if llm_usage:
+        finish_kwargs.update(
+            {
+                "llm_used": True,
+                "llm_input_tokens": llm_usage.get("input_tokens"),
+                "llm_output_tokens": llm_usage.get("output_tokens"),
+                "llm_cost": llm_usage.get("cost"),
+                "agent_stage_telemetry": [
+                    {"stage": "api_selector", **llm_usage}
+                ],
+            }
+        )
+    notice_repo.finish_crawl_run(crawl_run_id, **finish_kwargs)
 
 
 def save_site(url: str) -> Optional[int]:
@@ -378,8 +499,17 @@ def _sync_validate_candidate(candidate: Dict[str, Any]) -> Tuple[str, str]:
                 content_type=content_type,
             )
             candidate["validation_analysis"] = analysis
+            response_url = getattr(response, "url", None)
+            if not isinstance(response_url, str) or not response_url:
+                response_url = api_url
+            is_youtube_community = bool(
+                analysis["analysis_kind"] == "youtube_yt_initial_data"
+                and _is_youtube_url(response_url)
+            )
+            if is_youtube_community:
+                candidate["is_youtube_community"] = True
             has_semantic_list = (
-                analysis["has_repeated_records"]
+                (analysis["has_repeated_records"] or is_youtube_community)
                 and "title" in analysis["data_key_hits"]
                 and (
                     "date" in analysis["data_key_hits"]
@@ -388,9 +518,6 @@ def _sync_validate_candidate(candidate: Dict[str, Any]) -> Tuple[str, str]:
                 )
             )
             if has_semantic_list:
-                response_url = getattr(response, "url", None)
-                if not isinstance(response_url, str) or not response_url:
-                    response_url = api_url
                 candidate["_validated_response_snapshot"] = {
                     "body_text": text,
                     "content_type": content_type,
@@ -408,6 +535,48 @@ def _sync_validate_candidate(candidate: Dict[str, Any]) -> Tuple[str, str]:
                     f"의미 검증 성공 ({method} {source_kind}, "
                     f"records={analysis['semantic_record_count']}"
                     f"{size_summary})",
+                )
+
+            single_page = None
+            if source_kind == "document_html" and method == "GET":
+                single_page = analyze_single_page_update(
+                    text,
+                    base_url=(getattr(response, "url", None) or api_url),
+                )
+            if single_page is not None:
+                candidate["is_single_page_update"] = True
+                candidate["single_page_content_hash"] = single_page.content_hash
+                candidate.setdefault("features", {})[
+                    "is_single_page_update"
+                ] = True
+                candidate["validation_analysis"] = {
+                    **analysis,
+                    "analysis_kind": "single_page_update",
+                    "single_page_title": single_page.title,
+                    "single_page_text_chars": single_page.text_chars,
+                    "single_page_line_count": single_page.line_count,
+                    "single_page_link_count": single_page.link_count,
+                }
+                response_url = getattr(response, "url", None)
+                if not isinstance(response_url, str) or not response_url:
+                    response_url = api_url
+                candidate["_validated_response_snapshot"] = {
+                    "body_text": text,
+                    "content_type": content_type,
+                    "response_url": response_url,
+                    "status_code": response.status_code,
+                    "transfer_bytes": (
+                        response_metrics.transfer_bytes
+                        if response_metrics is not None
+                        else None
+                    ),
+                    "decoded_bytes": len(text.encode("utf-8")),
+                }
+                return (
+                    "passed",
+                    "반복 목록 대신 동일 URL의 단일 변경 페이지를 감지했습니다. "
+                    f"chars={single_page.text_chars}, "
+                    f"lines={single_page.line_count}{size_summary}",
                 )
 
             return "semantic_failed", (
@@ -457,26 +626,53 @@ async def find_api(
         if site_id is not None
         else None
     )
+    reused_from_other_site = False
     if cached_api is None:
         cached_api = notice_repo.select_api(target_url)
+        reused_from_other_site = bool(
+            cached_api
+            and site_id is not None
+            and cached_api.get("site_id") != site_id
+        )
     if cached_api:
         cached_api = dict(cached_api)
         source_changed = _prepare_list_candidate(cached_api, target_url)
+        if reused_from_other_site:
+            # The endpoint/rule may be reusable, but processing state and API
+            # ownership are site-local. Persist a separate API row only after
+            # this site's extraction succeeds.
+            cached_api.pop("api_id", None)
         if site_id is not None:
             cached_api["site_id"] = site_id
         logger.info("🔎 [DB 조회] 저장된 API를 의미 기준으로 재검증합니다.")
         cached_status, cached_reason = await validate_candidate(cached_api)
         logger.info("🔎 [캐시 검증] status=%s | %s", cached_status, cached_reason)
         if cached_status == "passed":
-            notice_repo.update_site_crawl_state(
-                cached_api["site_id"],
-                crawl_status="active",
-                validation_status="valid",
-                validation_error=None,
+            cached_config = cached_api.get("extractor_config") or {}
+            single_page_precedence_audit_required = bool(
+                cached_config.get("source_type") == "single_page"
+                and int(cached_config.get("list_precedence_version") or 0)
+                < SINGLE_PAGE_LIST_PRECEDENCE_VERSION
             )
-            cached_api["_pending_persistence"] = source_changed
-            return cached_api
-        logger.warning("⚠️ 저장된 API가 의미 검증에 실패하여 후보를 다시 탐색합니다.")
+            if not single_page_precedence_audit_required:
+                notice_repo.update_site_crawl_state(
+                    cached_api["site_id"],
+                    crawl_status="active",
+                    validation_status="valid",
+                    validation_error=None,
+                )
+                cached_api["_pending_persistence"] = (
+                    source_changed or reused_from_other_site
+                )
+                return cached_api
+            logger.info(
+                "🔄 기존 단일 페이지 설정을 목록 우선 규칙으로 한 번 재탐색합니다 "
+                "(v%s -> v%s).",
+                cached_config.get("list_precedence_version") or 0,
+                SINGLE_PAGE_LIST_PRECEDENCE_VERSION,
+            )
+        if cached_status != "passed":
+            logger.warning("⚠️ 저장된 API가 의미 검증에 실패하여 후보를 다시 탐색합니다.")
 
     logger.info("🔍 [DB 조회] 저장된 API가 없습니다. 신규 사이트 등록 및 분석을 시작합니다.")
     if site_id is None:
@@ -625,8 +821,32 @@ async def find_api(
         )
         return None
 
+    has_validated_repeated_list = any(
+        bool(
+            (candidate.get("validation_analysis") or {}).get(
+                "has_repeated_records"
+            )
+        )
+        for candidate in validated_candidates
+    )
+    extraction_candidates = validated_candidates
+    if has_validated_repeated_list:
+        extraction_candidates = [
+            candidate
+            for candidate in validated_candidates
+            if not candidate.get("is_single_page_update")
+        ]
+        blocked_single_pages = len(validated_candidates) - len(
+            extraction_candidates
+        )
+        if blocked_single_pages:
+            logger.info(
+                "🛡️ 반복 목록 후보가 검증되어 단일 페이지 폴백 %d건을 제외합니다.",
+                blocked_single_pages,
+            )
+
     decision_pool = build_candidate_pool(
-        validated_candidates,
+        extraction_candidates,
         target_url,
         limit=LLM_TOP_K,
     )
@@ -634,11 +854,19 @@ async def find_api(
         decision_pool
     )
     prioritized_candidates = await prioritize_candidates(
-        validated_candidates,
+        extraction_candidates,
         target_url=target_url,
     )
     if not prioritized_candidates:
         logger.warning("후보 선택에 실패했습니다.")
+        failed_llm_usage = next(
+            (
+                candidate.get("_llm_usage")
+                for candidate in extraction_candidates
+                if candidate.get("_llm_attempted")
+            ),
+            None,
+        )
         _record_selection_failure(
             site_id,
             candidate_count=len(candidates),
@@ -646,6 +874,7 @@ async def find_api(
             selection_reason=selection_reason,
             candidates=replay_pool,
             error_code="CANDIDATE_SELECTION_FAILED",
+            llm_usage=failed_llm_usage,
         )
         notice_repo.update_site_crawl_state(
             site_id,
@@ -676,7 +905,11 @@ async def find_api(
         prepared["site_id"] = site_id
         prepared["_candidate_count"] = len(candidates)
         prepared["_llm_used"] = (
-            attempt_index == 1 and prepared.get("selection_mode") == "llm"
+            attempt_index == 1
+            and (
+                prepared.get("selection_mode") == "llm"
+                or bool(prepared.get("_llm_attempted"))
+            )
         )
         prepared["selection_decision"] = (
             prepared.get("selection_decision") or selection_decision
@@ -693,6 +926,7 @@ async def find_api(
             prepared["selection_mode"] = "extraction_fallback"
         prepared["_candidate_evidence"] = candidate_evidence
         prepared["_pending_persistence"] = True
+        _reuse_compatible_extractor_template(prepared, site_id=site_id)
         prepared_candidates.append(prepared)
 
     selected_api = prepared_candidates[0]

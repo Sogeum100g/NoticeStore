@@ -71,6 +71,29 @@ class UrlValidationTests(unittest.TestCase):
         with self.assertRaises(UnsafeUrlError):
             validate_public_url("https://93.184.216.34:8443/notices")
 
+    def test_unicode_path_is_percent_encoded_for_stable_storage(self):
+        result = validate_public_url(
+            "https://www.youtube.com/@월클꿀팁/posts",
+            resolver=lambda *args, **kwargs: dns_results("142.250.0.1"),
+        )
+
+        self.assertEqual(
+            result.url,
+            "https://www.youtube.com/@%EC%9B%94%ED%81%B4%EA%BF%80%ED%8C%81/posts",
+        )
+
+    def test_existing_percent_encoding_is_not_double_encoded(self):
+        encoded = (
+            "https://www.youtube.com/"
+            "@%EC%9B%94%ED%81%B4%EA%BF%80%ED%8C%81/posts"
+        )
+        result = validate_public_url(
+            encoded,
+            resolver=lambda *args, **kwargs: dns_results("142.250.0.1"),
+        )
+
+        self.assertEqual(result.url, encoded)
+
 
 class HeaderSanitizationTests(unittest.TestCase):
     def test_sensitive_headers_are_removed_case_insensitively(self):

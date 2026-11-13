@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 from collections import defaultdict
 from typing import Any, Dict, Iterable, List, Tuple
@@ -277,9 +278,17 @@ def validate_source_view(
         and view.navigation_evidence_count == 0
     ):
         reasons.append("NAVIGATION_EVIDENCE_LOST")
+    # Page-level headings often match the title heuristic even though they are
+    # unrelated to repeated records. Only make complete title loss fatal when
+    # the raw page contains enough title-shaped evidence to plausibly cover a
+    # representative share of the detected record set.
+    record_title_threshold = max(
+        2,
+        math.ceil(raw.record_candidate_count * 0.5),
+    )
     if (
         raw.record_candidate_count >= 2
-        and raw.title_evidence_count >= 2
+        and raw.title_evidence_count >= record_title_threshold
         and view.title_evidence_count == 0
     ):
         reasons.append("FIELD_EVIDENCE_LOST")

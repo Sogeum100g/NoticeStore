@@ -1,4 +1,5 @@
 import asyncio
+import html
 import json
 import logging
 import re
@@ -57,6 +58,43 @@ DROP_REQUEST_HEADERS = {
     "cookie", "content-length", "content-encoding", "host", "connection",
     "accept-encoding", "cache-control"
 }
+DIAGNOSTIC_RESPONSE_HEADERS = frozenset(
+    {
+        "server",
+        "via",
+        "x-ac",
+        "retry-after",
+        "server-timing",
+        "x-azure-ref",
+        "x-cdn",
+        "x-cache",
+        "x-cache-hits",
+        "x-iinfo",
+    }
+)
+DIAGNOSTIC_WAF_HEADER_PREFIXES = (
+    "cf-",
+    "x-akamai-",
+    "akamai-",
+    "x-sucuri-",
+    "x-firewall-",
+    "x-waf-",
+    "x-ddos-",
+)
+DIAGNOSTIC_REQUEST_HEADERS = frozenset(
+    {
+        "accept",
+        "accept-language",
+        "content-type",
+        "origin",
+        "referer",
+        "user-agent",
+        "x-requested-with",
+    }
+)
+DIAGNOSTIC_REQUEST_HEADER_PREFIXES = ("sec-ch-ua", "sec-fetch-")
+DIAGNOSTIC_BODY_PREVIEW_CHARS = 1200
+DIAGNOSTIC_HEADER_VALUE_CHARS = 500
 MIN_TEXTUAL_BODY_BYTES = 80
 MAX_CANDIDATES = 20
 # Playwright's default Chromium UA advertises itself as "HeadlessChrome",
@@ -101,6 +139,176 @@ def _sanitize_headers(headers: Dict[str, str]) -> Dict[str, str]:
 
 def _normalize_whitespace(text: str) -> str:
     return " ".join(text.replace("\r", " ").replace("\n", " ").split())
+
+
+def _select_diagnostic_headers(
+    headers: Dict[str, str],
+    *,
+    names: frozenset[str],
+    prefixes: Tuple[str, ...] = (),
+) -> Dict[str, str]:
+    """Keep useful fingerprinting headers without logging credentials/cookies."""
+    selected: Dict[str, str] = {}
+    for key, value in headers.items():
+        normalized_key = str(key).casefold()
+        if normalized_key not in names and not normalized_key.startswith(prefixes):
+            continue
+        selected[normalized_key] = _normalize_whitespace(str(value))[
+            :DIAGNOSTIC_HEADER_VALUE_CHARS
+        ]
+    return dict(sorted(selected.items()))
+
+
+def _extract_page_title(body_text: str) -> str:
+    match = re.search(
+        r"<title\b[^>]*>(.*?)</title>",
+        body_text or "",
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    if not match:
+        return ""
+    return _normalize_whitespace(html.unescape(match.group(1)))[:300]
+
+
+async def _all_headers(message) -> Dict[str, str]:
+    try:
+        return dict(await message.all_headers())
+    except Exception:
+        try:
+            return dict(message.headers)
+        except Exception:
+            return {}
+
+
+async def _curl_retry_result(
+    url: str,
+    *,
+    method: str,
+    request_headers: Dict[str, str],
+) -> str:
+    """Retry a blocked navigation from this worker without replaying unsafe methods."""
+    if method not in {"GET", "HEAD"}:
+        return f"skipped: unsafe method replay disabled ({method})"
+
+    command = [
+        "curl",
+        "--silent",
+        "--show-error",
+        "--output",
+        "/dev/null",
+        "--connect-timeout",
+        "2",
+        "--max-time",
+        "4",
+        "--max-redirs",
+        "0",
+    ]
+    if method == "HEAD":
+        command.append("--head")
+    for header_name in ("user-agent", "accept", "accept-language", "referer"):
+        header_value = request_headers.get(header_name)
+        if header_value:
+            command.extend(("--header", f"{header_name}: {header_value}"))
+    command.extend(
+        (
+            "--write-out",
+            (
+                "status=%{http_code} remote_ip=%{remote_ip} "
+                "time_total=%{time_total} redirect_url=%{redirect_url}"
+            ),
+            url,
+        )
+    )
+
+    process = None
+    try:
+        process = await asyncio.create_subprocess_exec(
+            *command,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=5)
+    except FileNotFoundError:
+        return "failed: curl executable not found"
+    except asyncio.TimeoutError:
+        if process is not None:
+            process.kill()
+            await process.communicate()
+        return "failed: curl retry timed out"
+    except Exception as exc:
+        return f"failed: {type(exc).__name__}: {exc}"
+
+    result = stdout.decode("utf-8", errors="replace").strip()
+    error = _normalize_whitespace(stderr.decode("utf-8", errors="replace"))[:500]
+    return f"exit={process.returncode} {result} stderr={error or '-'}"
+
+
+async def _log_access_block_diagnostics(
+    *,
+    response,
+    request,
+    response_limits: ResponseLimitPolicy,
+    body_text: Optional[str] = None,
+) -> None:
+    """Best-effort diagnostics. Failures here must never change crawl behavior."""
+    try:
+        response_headers = await _all_headers(response)
+        request_headers = await _all_headers(request)
+        selected_response_headers = _select_diagnostic_headers(
+            response_headers,
+            names=DIAGNOSTIC_RESPONSE_HEADERS,
+            prefixes=DIAGNOSTIC_WAF_HEADER_PREFIXES,
+        )
+        selected_request_headers = _select_diagnostic_headers(
+            request_headers,
+            names=DIAGNOSTIC_REQUEST_HEADERS,
+            prefixes=DIAGNOSTIC_REQUEST_HEADER_PREFIXES,
+        )
+
+        body_error = ""
+        if body_text is None:
+            try:
+                body_text, _, _ = await _read_bounded_response_text(
+                    response,
+                    request,
+                    response_limits,
+                )
+            except Exception as exc:
+                body_text = ""
+                body_error = f"{type(exc).__name__}: {exc}"
+
+        body_preview = _normalize_whitespace(body_text or "")[
+            :DIAGNOSTIC_BODY_PREVIEW_CHARS
+        ]
+        page_title = _extract_page_title(body_text or "")
+        method = str(getattr(request, "method", "GET")).upper()
+
+        logger.warning(
+            "🚨 접근 장애 진단 응답 | status=%s url=%s headers=%s",
+            getattr(response, "status", None),
+            getattr(request, "url", ""),
+            json.dumps(selected_response_headers, ensure_ascii=False),
+        )
+        logger.warning(
+            "🚨 접근 장애 진단 문서 | title=%r body_preview=%r body_error=%r",
+            page_title,
+            body_preview,
+            body_error,
+        )
+        logger.warning(
+            "🚨 접근 장애 진단 요청 | method=%s resource_type=%s headers=%s",
+            method,
+            getattr(request, "resource_type", ""),
+            json.dumps(selected_request_headers, ensure_ascii=False),
+        )
+        curl_result = await _curl_retry_result(
+            str(getattr(request, "url", "")),
+            method=method,
+            request_headers=selected_request_headers,
+        )
+        logger.warning("🚨 접근 장애 진단 curl 재시도 | %s", curl_result)
+    except Exception:
+        logger.warning("접근 장애 진단 로그 수집 실패", exc_info=True)
 
 
 def _response_charset(content_type: str) -> str:
@@ -495,6 +703,11 @@ async def collect_candidates(
                         response.status,
                         request.url,
                     )
+                    await _log_access_block_diagnostics(
+                        response=response,
+                        request=request,
+                        response_limits=response_limits,
+                    )
                 return
 
             content_type = response.headers.get("content-type", "").lower()
@@ -539,6 +752,51 @@ async def collect_candidates(
                     request.url,
                     exc_info=True,
                 )
+                # Chromium can evict a navigation body before
+                # Network.getResponseBody is called (most often during an
+                # immediate redirect).  The URL is still valuable: the
+                # replay validator uses an independent bounded HTTP request
+                # and can often reproduce the document successfully.  Do not
+                # silently turn that transient DevTools race into "no notice
+                # source" by dropping the main document altogether.
+                if resource_type == "document":
+                    seen_keys.add(dedupe_key)
+                    candidates.append(
+                        {
+                            "api_index": api_index,
+                            "method_type": method,
+                            "type": resource_type,
+                            "source_kind": "document_html",
+                            "api_url": request.url,
+                            "headers": _sanitize_headers(
+                                dict(request.headers)
+                            ),
+                            "payload": dict(query_params),
+                            "query_params": query_params,
+                            "body_payload": body_payload,
+                            "payload_format": payload_format,
+                            "status": response.status,
+                            "content_type": content_type,
+                            "length": 0,
+                            "sample": "",
+                            "body_shape": "html",
+                            "has_callback_param": has_callback_param,
+                            "data_key_hits": [],
+                            "semantic_record_count": 0,
+                            "title_date_pair_count": 0,
+                            "has_repeated_records": False,
+                            "has_notice_terms": False,
+                            "analysis_kind": "capture_incomplete",
+                            "capture_incomplete": True,
+                        }
+                    )
+                    api_index += 1
+                    last_candidate_at = time.monotonic()
+                    logger.info(
+                        "📦 문서 본문 재현 후보 보존 -> [%s] %s",
+                        method,
+                        request.url,
+                    )
                 return
             if decoded_bytes < MIN_TEXTUAL_BODY_BYTES:
                 return
@@ -583,6 +841,12 @@ async def collect_candidates(
                 logger.warning(
                     "🚫 사이트 보안 인증 문서 감지 | url=%s",
                     request.url,
+                )
+                await _log_access_block_diagnostics(
+                    response=response,
+                    request=request,
+                    response_limits=response_limits,
+                    body_text=body_text,
                 )
                 return
             data_key_hits = body_analysis["data_key_hits"]

@@ -1,5 +1,6 @@
 import json
 import re
+from collections import defaultdict
 from html.parser import HTMLParser
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
@@ -10,6 +11,7 @@ from dataController.scraper.views.embedded_data import (
     extract_javascript_hydration_data,
     extract_next_data,
 )
+from dataController.scraper.views.structure_sampler import sample_source_structure
 from dataController.youtube_community import (
     extract_yt_initial_data,
     iter_youtube_community_posts,
@@ -73,8 +75,18 @@ GENERIC_LINK_TEXTS = {
 RECORD_CONTAINER_TAGS = {"li", "a", "article", "tr", "ul", "ol", "dl"}
 RECORD_CLASS_HINTS = {
     "article", "board", "card", "entry", "item", "list", "news", "notice",
-    "post", "release", "result", "row",
+    "plan", "product", "post", "release", "result", "row",
 }
+TITLE_CLASS_HINTS = {"headline", "name", "subject", "tit", "title"}
+RECORD_ID_ATTRIBUTE_RE = re.compile(
+    r"^(?:data-[a-z0-9_-]*(?:id|key|no|number)|itemid)$",
+    re.IGNORECASE,
+)
+EMBEDDED_DOCUMENT_MAX_DECODE_DEPTH = 2
+EMBEDDED_DOCUMENT_MAX_VIEWS = 20
+EMBEDDED_DOCUMENT_MAX_STRING_CHARS = 1_000_000
+EMBEDDED_DOCUMENT_MAX_TOTAL_CHARS = 2_000_000
+HTML_TAG_RE = re.compile(r"<\s*[a-zA-Z][^>]{0,500}>")
 
 
 def _normalize_key(key: Any) -> str:
@@ -242,7 +254,12 @@ class _VisibleHTMLAnalyzer(HTMLParser):
         anchor_titles = [
             title for title in record["anchor_texts"] if _is_meaningful_title(title)
         ]
-        titles = heading_titles or anchor_titles
+        attribute_titles = [
+            title
+            for title in record["attribute_titles"]
+            if _is_meaningful_title(title) and not DATE_TEXT_RE.search(title)
+        ]
+        titles = heading_titles or attribute_titles or anchor_titles
         date_count = max(
             len(DATE_TEXT_RE.findall(text)),
             len(record["machine_dates"]),
@@ -251,15 +268,30 @@ class _VisibleHTMLAnalyzer(HTMLParser):
         if not titles or record.get("nested_candidate_count", 0) >= 2:
             return False
         # 날짜 헤더 하나 아래에 여러 article을 묶는 타임라인형 목록도 있다.
-        # article은 HTML 자체가 독립 콘텐츠 단위를 뜻하므로, 페이지에 날짜
-        # 증거가 있을 때만 상위 날짜를 상속할 수 있도록 후보로 보존한다.
-        if date_count < 1 and record["tag"] != "article":
-            return False
+        # 날짜가 없는 경우에는 독립 콘텐츠 단위임을 입증할 다른 구조 신호를
+        # 요구하고, 날짜가 있는 경우에는 기존의 제목+날짜 증거를 유지한다.
+        if date_count < 1:
+            # 날짜가 없는 상품·카탈로그·상태 목록도 정상적인 수집 대상이다.
+            # 단순 메뉴 링크를 목록으로 오인하지 않도록 상세 링크와 함께
+            # 의미 있는 컨테이너/레코드 ID라는 독립된 구조 증거를 요구한다.
+            has_detail_link = bool(record["detail_hrefs"])
+            has_structural_identity = bool(
+                record["identity_values"]
+                or record["has_record_class"]
+                or record["tag"] in {"article", "tr"}
+            )
+            if (
+                not has_detail_link
+                or not has_structural_identity
+                or record.get("nested_candidate_count", 0) >= 1
+            ):
+                return False
 
         self.record_candidates.append(
             {
                 "title": titles[0],
                 "date_count": date_count,
+                "has_date": date_count >= 1,
                 "container_tag": record["tag"],
                 "signature": record["signature"],
             }
@@ -274,6 +306,13 @@ class _VisibleHTMLAnalyzer(HTMLParser):
         if self.skip_depth:
             return
         if self._is_record_container(lowered, attrs):
+            class_tokens = {
+                token
+                for key, value in attrs
+                if key.lower() == "class" and value
+                for token in re.split(r"[^a-z0-9]+", value.lower())
+                if token
+            }
             self.record_stack.append(
                 {
                     "tag": lowered,
@@ -295,7 +334,11 @@ class _VisibleHTMLAnalyzer(HTMLParser):
                     "visible_parts": [],
                     "anchor_texts": [],
                     "heading_texts": [],
+                    "attribute_titles": [],
                     "machine_dates": [],
+                    "detail_hrefs": [],
+                    "identity_values": [],
+                    "has_record_class": bool(class_tokens & RECORD_CLASS_HINTS),
                     "nested_candidate_count": 0,
                 }
             )
@@ -324,6 +367,49 @@ class _VisibleHTMLAnalyzer(HTMLParser):
             ),
             "",
         )
+        class_tokens = {
+            token
+            for token in re.split(r"[^a-z0-9]+", (class_value or "").lower())
+            if token
+        }
+        title_value = next(
+            (
+                value
+                for key, value in attrs
+                if key.lower() == "title" and value
+            ),
+            None,
+        )
+        if title_value and class_tokens & TITLE_CLASS_HINTS:
+            compact_title = " ".join(title_value.split())
+            for record in self.record_stack:
+                record["attribute_titles"].append(compact_title)
+
+        href_value = next(
+            (
+                value.strip()
+                for key, value in attrs
+                if key.lower() == "href" and value and value.strip()
+            ),
+            None,
+        )
+        if href_value and not href_value.casefold().startswith(
+            ("#", "javascript:", "mailto:", "tel:")
+        ):
+            for record in self.record_stack:
+                record["detail_hrefs"].append(href_value)
+
+        identity_values = [
+            value.strip()
+            for key, value in attrs
+            if value
+            and RECORD_ID_ATTRIBUTE_RE.fullmatch(key)
+            and value.strip()
+        ]
+        if identity_values:
+            for record in self.record_stack:
+                record["identity_values"].extend(identity_values)
+
         date_attribute = next(
             (
                 value
@@ -443,6 +529,256 @@ def _semantic_sample(records: Iterable[Dict[str, Any]], fallback: str, limit: in
     return " ".join((fallback or "").split())[:limit]
 
 
+def _is_detail_href(value: Any) -> bool:
+    href = str(value or "").strip().casefold()
+    return bool(href) and not href.startswith(
+        ("#", "javascript:", "mailto:", "tel:")
+    )
+
+
+def _analyze_structural_html_fallback(body_text: str) -> Optional[Dict[str, Any]]:
+    """Recognize repeated linked records missed by the legacy HTML heuristics.
+
+    This intentionally reuses the structure sampler's already-conservative
+    sibling grouping and only accepts groups whose selector replays exactly.
+    It is a fallback: callers invoke it only after the existing HTML rules did
+    not find repeated records.
+    """
+    try:
+        sample = sample_source_structure(
+            body_text,
+            source_type="html",
+        )
+    except Exception:
+        return None
+
+    best: Optional[Tuple[int, Dict[str, Any]]] = None
+    lowered_body = (body_text or "").lower()
+    for group in sample.payload.get("record_groups") or []:
+        if group.get("region_role") in {"navigation", "event"}:
+            continue
+        selector_validation = group.get("selector_validation") or {}
+        if selector_validation.get("status") != "passed":
+            continue
+        try:
+            detected_count = int(group.get("detected_record_count") or 0)
+        except (TypeError, ValueError):
+            continue
+        if detected_count < 2:
+            continue
+
+        titles: List[str] = []
+        hrefs: List[str] = []
+        records_with_dates = 0
+        for record in group.get("records") or []:
+            fragment = str(record.get("html") or "")
+            if not fragment:
+                continue
+            try:
+                soup = BeautifulSoup(fragment, "lxml")
+            except Exception:
+                continue
+            try:
+                record_titles: List[str] = []
+                record_hrefs: List[str] = []
+                for anchor in soup.find_all("a", href=True):
+                    href = str(anchor.get("href") or "").strip()
+                    title = " ".join(anchor.get_text(" ", strip=True).split())
+                    if _is_detail_href(href) and _is_meaningful_title(title):
+                        record_titles.append(title)
+                        record_hrefs.append(href)
+                if record_titles and record_hrefs:
+                    titles.append(max(record_titles, key=len))
+                    hrefs.append(record_hrefs[record_titles.index(titles[-1])])
+                text = " ".join(soup.get_text(" ", strip=True).split())
+                if DATE_TEXT_RE.search(text) or DEADLINE_TEXT_RE.search(text):
+                    records_with_dates += 1
+            finally:
+                soup.decompose()
+
+        unique_titles = list(dict.fromkeys(titles))
+        unique_hrefs = list(dict.fromkeys(hrefs))
+        # Require two independently navigable records. This keeps repeated
+        # filter tabs, labels, and menu clusters from becoming content lists.
+        if len(unique_titles) < 2 or len(unique_hrefs) < 2:
+            continue
+
+        has_dates = records_with_dates >= 2
+        has_notice_terms = any(term in lowered_body for term in NOTICE_TERMS)
+        analysis = {
+            "data_key_hits": ["date", "list", "title"] if has_dates else ["list", "title"],
+            "semantic_record_count": detected_count,
+            "title_date_pair_count": records_with_dates,
+            "has_repeated_records": True,
+            "has_notice_terms": has_notice_terms,
+            "semantic_sample": " | ".join(unique_titles[:4])[:400],
+            "analysis_kind": "html_structural",
+        }
+        score = detected_count * 10 + (10 if has_dates else 0) + (
+            5 if has_notice_terms else 0
+        )
+        if best is None or score > best[0]:
+            best = (score, analysis)
+    return best[1] if best is not None else None
+
+
+def _embedded_path_key(path: Tuple[str, ...]) -> str:
+    return "$" + "".join(path)
+
+
+def discover_embedded_document_views(value: Any) -> List[Dict[str, Any]]:
+    """Return bounded HTML/JSON documents serialized inside structured data."""
+    html_groups: Dict[Tuple[str, ...], List[str]] = defaultdict(list)
+    json_groups: Dict[Tuple[str, ...], List[Any]] = defaultdict(list)
+    total_chars = 0
+
+    def walk(
+        node: Any,
+        path: Tuple[str, ...],
+        *,
+        container_depth: int,
+        decode_depth: int,
+    ) -> None:
+        nonlocal total_chars
+        if container_depth > 20 or total_chars >= EMBEDDED_DOCUMENT_MAX_TOTAL_CHARS:
+            return
+        if isinstance(node, dict):
+            for key, child in node.items():
+                token = str(key)
+                if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*", token):
+                    child_path = (*path, f".{token}")
+                else:
+                    child_path = (*path, f"[{json.dumps(token, ensure_ascii=False)}]")
+                walk(
+                    child,
+                    child_path,
+                    container_depth=container_depth + 1,
+                    decode_depth=decode_depth,
+                )
+            return
+        if isinstance(node, list):
+            for child in node:
+                walk(
+                    child,
+                    (*path, "[*]"),
+                    container_depth=container_depth + 1,
+                    decode_depth=decode_depth,
+                )
+            return
+        if not isinstance(node, str):
+            return
+
+        compact = node.strip()
+        if not (80 <= len(compact) <= EMBEDDED_DOCUMENT_MAX_STRING_CHARS):
+            return
+        remaining = EMBEDDED_DOCUMENT_MAX_TOTAL_CHARS - total_chars
+        if len(compact) > remaining:
+            return
+
+        if compact.startswith("<") and len(HTML_TAG_RE.findall(compact[:20_000])) >= 2:
+            html_groups[path].append(compact)
+            total_chars += len(compact)
+            return
+
+        if (
+            decode_depth < EMBEDDED_DOCUMENT_MAX_DECODE_DEPTH
+            and compact[:1] in {"{", "["}
+        ):
+            try:
+                decoded = json.loads(compact)
+            except (TypeError, ValueError):
+                return
+            if not isinstance(decoded, (dict, list)):
+                return
+            json_groups[path].append(decoded)
+            total_chars += len(compact)
+            walk(
+                decoded,
+                (*path, "::$json"),
+                container_depth=container_depth + 1,
+                decode_depth=decode_depth + 1,
+            )
+
+    walk(value, (), container_depth=0, decode_depth=0)
+    views: List[Dict[str, Any]] = []
+    seen_payloads: Set[Tuple[str, str]] = set()
+    for path, fragments in html_groups.items():
+        content = "\n".join(fragments)
+        dedupe_key = ("html", content)
+        if dedupe_key in seen_payloads:
+            continue
+        seen_payloads.add(dedupe_key)
+        views.append(
+            {
+                "kind": "html",
+                "path": _embedded_path_key(path),
+                "content": content,
+                "fragment_count": len(fragments),
+            }
+        )
+    for path, payloads in json_groups.items():
+        payload = payloads[0] if len(payloads) == 1 else payloads
+        content = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+        dedupe_key = ("json", content)
+        if dedupe_key in seen_payloads:
+            continue
+        seen_payloads.add(dedupe_key)
+        views.append(
+            {
+                "kind": "json",
+                "path": _embedded_path_key(path),
+                "content": content,
+                "fragment_count": len(payloads),
+            }
+        )
+    return views[:EMBEDDED_DOCUMENT_MAX_VIEWS]
+
+
+def find_best_embedded_document_view(
+    value: Any,
+    *,
+    embedded_depth: int = 0,
+) -> Optional[Dict[str, Any]]:
+    """Find a semantic child document without weakening the root rules."""
+    if embedded_depth >= EMBEDDED_DOCUMENT_MAX_DECODE_DEPTH:
+        return None
+    best: Optional[Tuple[int, Dict[str, Any]]] = None
+    for view in discover_embedded_document_views(value):
+        kind = view["kind"]
+        analysis = analyze_candidate_body(
+            view["content"],
+            body_shape="html" if kind == "html" else "json_object",
+            content_type="text/html" if kind == "html" else "application/json",
+            _embedded_depth=embedded_depth + 1,
+        )
+        has_semantic_list = (
+            analysis["has_repeated_records"]
+            and "title" in analysis["data_key_hits"]
+            and (
+                "date" in analysis["data_key_hits"]
+                or "list" in analysis["data_key_hits"]
+                or analysis["has_notice_terms"]
+            )
+        )
+        if not has_semantic_list:
+            continue
+        enriched = {
+            **view,
+            "analysis": {
+                **analysis,
+                "analysis_kind": f"embedded_{kind}",
+                "embedded_analysis_kind": analysis["analysis_kind"],
+                "embedded_path": view["path"],
+            },
+        }
+        score = int(analysis["semantic_record_count"]) * 10
+        score += 5 if "date" in analysis["data_key_hits"] else 0
+        score += 3 if analysis["has_notice_terms"] else 0
+        if best is None or score > best[0]:
+            best = (score, enriched)
+    return best[1] if best is not None else None
+
+
 def _analyze_youtube_community_html(body_text: str) -> Optional[Dict[str, Any]]:
     initial_data = extract_yt_initial_data(body_text)
     if initial_data is None:
@@ -542,6 +878,7 @@ def analyze_candidate_body(
     *,
     body_shape: str = "",
     content_type: str = "",
+    _embedded_depth: int = 0,
 ) -> Dict[str, Any]:
     """응답의 실제 구조를 분석하여 목록 데이터 증거를 반환한다."""
     structured = _parse_structured_body(body_text, body_shape)
@@ -549,7 +886,7 @@ def analyze_candidate_body(
         key_hits, record_count, title_date_pairs, records, string_values = _walk_structured_data(structured)
         combined_strings = " ".join(string_values).lower()
         has_notice_terms = any(term in combined_strings for term in NOTICE_TERMS)
-        return {
+        native_analysis = {
             "data_key_hits": sorted(key_hits),
             "semantic_record_count": record_count,
             "title_date_pair_count": title_date_pairs,
@@ -558,6 +895,15 @@ def analyze_candidate_body(
             "semantic_sample": _semantic_sample(records, body_text),
             "analysis_kind": "structured",
         }
+        if native_analysis["has_repeated_records"]:
+            return native_analysis
+        embedded_view = find_best_embedded_document_view(
+            structured,
+            embedded_depth=_embedded_depth,
+        )
+        if embedded_view is not None:
+            return embedded_view["analysis"]
+        return native_analysis
 
     is_html = body_shape == "html" or "html" in (content_type or "").lower()
     if is_html:
@@ -592,6 +938,17 @@ def analyze_candidate_body(
             key=len,
             default=[],
         )
+        undated_groups: Dict[Tuple[str, Tuple[str, ...]], List[str]] = {}
+        for record in parser.record_candidates:
+            if not record.get("title") or record.get("has_date"):
+                continue
+            titles = undated_groups.setdefault(record["signature"], [])
+            titles.append(record["title"])
+        undated_titles = max(
+            undated_groups.values(),
+            key=len,
+            default=[],
+        )
         date_count = max(
             len(DATE_TEXT_RE.findall(visible_text)),
             len(parser.machine_dates),
@@ -607,18 +964,24 @@ def analyze_candidate_body(
         # 우선순위는 레코드 내부에서 제목+날짜가 함께 확인된 증거다.
         # 그것이 부족한 경우에만, 전역 날짜 증거와 반복 article 구조를 함께
         # 요구하여 날짜 그룹형 타임라인을 목록으로 인정한다.
-        if len(dated_titles) >= 2:
+        selected_records_have_dates = False
+        if len(dated_titles) >= 2 and len(dated_titles) >= len(undated_titles):
             localized_titles = dated_titles
+            selected_records_have_dates = True
         elif parser.machine_dates and len(grouped_article_titles) >= 2:
             localized_titles = grouped_article_titles
+            selected_records_have_dates = True
+        elif len(undated_titles) >= 2:
+            localized_titles = undated_titles
         else:
             localized_titles = dated_titles
+            selected_records_have_dates = bool(dated_titles)
         record_count = len(localized_titles)
         repeated = record_count >= 2
         key_hits: Set[str] = set()
         if meaningful_titles:
             key_hits.add("title")
-        if date_count:
+        if selected_records_have_dates:
             key_hits.add("date")
         if repeated:
             key_hits.add("list")
@@ -636,11 +999,16 @@ def analyze_candidate_body(
         ):
             return next_data_analysis
 
+        if not repeated:
+            structural_analysis = _analyze_structural_html_fallback(body_text)
+            if structural_analysis is not None:
+                return structural_analysis
+
         sample_text = " | ".join((localized_titles or meaningful_titles)[:4])
         return {
             "data_key_hits": sorted(key_hits),
             "semantic_record_count": record_count,
-            "title_date_pair_count": record_count,
+            "title_date_pair_count": record_count if selected_records_have_dates else 0,
             "has_repeated_records": repeated,
             "has_notice_terms": any(term in visible_text.lower() for term in NOTICE_TERMS),
             "semantic_sample": (sample_text or visible_text)[:400],

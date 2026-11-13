@@ -4,6 +4,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class PreferencesService {
+  // --- 1. Keys (일관성 있게 통일) ---
   static const String _keyNotices = 'all_notices_data';
   static const String _keySiteMetadata = 'subscription_site_metadata';
   static const String _keySubscriptionOrder = 'subscription_site_order';
@@ -11,12 +12,14 @@ class PreferencesService {
   static const String _keyKeywords = 'folder_keywords';
   static const String _keyDisplayLimits = 'subscription_display_limits';
 
+  // 💡 중요: 모든 파일에서 이 키만 사용하도록 정의합니다. [cite: 2025-10-01]
   static const String _keyAuthToken = 'jwt_token';
   static const String _keyFCMToken = 'firebase_fcm_token';
 
   static const String _referrerKey = 'referrer_code';
 
   static SharedPreferences? _prefs;
+  // 💡 보안 저장소 인스턴스 생성 [cite: 2025-10-01]
   static const _secureStorage = FlutterSecureStorage();
 
   static Future<void> init() async {
@@ -29,13 +32,15 @@ class PreferencesService {
     return _prefs!;
   }
 
-  /// 서버에서 받은 JWT 토큰을 보안 저장소에 암호화하여 저장
+  // --- 2. 인증(Authentication) 관련 - 보안 저장소 사용 [cite: 2025-10-01] ---
+
+  /// 서버에서 받은 JWT 토큰을 보안 저장소에 암호화하여 저장 [cite: 2025-10-01]
   static Future<void> setAuthToken(String token) async {
     await _secureStorage.write(key: _keyAuthToken, value: token);
     debugPrint("✅ [SecureStorage] JWT 저장 완료");
   }
 
-  /// 저장된 JWT 토큰 불러오기
+  /// 저장된 JWT 토큰 불러오기 [cite: 2026-02-15]
   static Future<String?> getAuthToken() async {
     final token = await _secureStorage.read(key: _keyAuthToken);
     return token;
@@ -50,6 +55,7 @@ class PreferencesService {
   static Future<void> clearUserData() async {
     final prefs = await _getOrInitPrefs();
 
+    // 💡 방법 A: 특정 사용자 데이터 키만 선택해서 삭제 (권장)
     // 앱 설정(다크모드 등)은 유지하고 싶을 때 사용합니다.
     await Future.wait([
       prefs.remove(_keyNotices),
@@ -62,8 +68,15 @@ class PreferencesService {
       _secureStorage.delete(key: _keyAuthToken),
     ]);
 
+    // 💡 방법 B: 전체 초기화
+    // 모든 로컬 데이터를 깨끗이 비웁니다.
+    // await prefs.clear();
+    // await _secureStorage.deleteAll();
+
     debugPrint("🧹 [PreferencesService] 모든 사용자 데이터 초기화 완료");
   }
+
+  // --- 3. 일반 설정 및 데이터 - SharedPreferences 사용 ---
 
   static Future<void> saveNotices(
       Map<String, List<Map<String, dynamic>>> notices,
@@ -157,11 +170,13 @@ class PreferencesService {
     }
   }
 
+  // --- 4. 즐겨찾기(Favorite) 관련 ---
   static Future<void> saveFavorites({
     required Map<String, List<Map<String, dynamic>>> folders,
     required Map<String, List<String>> keywords,
   }) async {
     final prefs = await _getOrInitPrefs();
+    // 여러 데이터를 동시에 저장할 때 효율적
     await Future.wait([
       prefs.setString(_keyFolders, jsonEncode(folders)),
       prefs.setString(_keyKeywords, jsonEncode(keywords)),
@@ -196,6 +211,7 @@ class PreferencesService {
     return {'folders': folders, 'keywords': keywords};
   }
 
+  // --- 5. 기타 설정 (별명 등) ---
   static Future<void> saveAlias(String url, String alias) async {
     final prefs = await _getOrInitPrefs();
     await prefs.setString(url, alias);
@@ -205,6 +221,8 @@ class PreferencesService {
     final prefs = await _getOrInitPrefs();
     return prefs.getString(url);
   }
+
+  // --- 7. FCM 푸시 토큰 관련 추가 (ERD 연동용) [cite: 2026-02-17] ---
 
   /// 기기 고유의 FCM 토큰 저장
   static Future<void> setFCMToken(String token) async {
@@ -218,16 +236,19 @@ class PreferencesService {
     return prefs.getString(_keyFCMToken);
   }
 
+  // 추천인 코드 임시 저장
   static Future<void> saveReferrerCode(String code) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_referrerKey, code);
   }
 
+  // 추천인 코드 가져오기
   static Future<String?> getReferrerCode() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getString(_referrerKey);
   }
 
+  // 사용 후 지우기 (회원가입 완료 시 호출)
   static Future<void> clearReferrerCode() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_referrerKey);

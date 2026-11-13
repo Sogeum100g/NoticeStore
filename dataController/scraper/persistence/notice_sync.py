@@ -103,15 +103,24 @@ def sync_notices_to_db(
                     next_retry_at = NULL,
                     last_error = NULL,
                     scraped_at = NOW()
-                WHERE api_url = %s;
+                WHERE site_id = %s AND api_url = %s;
                 """,
-                (new_hash, new_hash, new_hash, api_url),
+                (new_hash, new_hash, new_hash, site_id, api_url),
             )
             event_ids = notice_repo.create_notification_events_with_cursor(
                 cur,
                 site_id=site_id,
                 crawl_run_id=crawl_run_id,
                 new_notice_ids=new_notice_ids,
+            )
+            notice_repo.grant_notice_visibility_with_cursor(
+                cur,
+                site_id=site_id,
+                current_notice_ids=list(persisted_notice_ids),
+            )
+            notice_repo._activate_site_after_successful_sync_with_cursor(
+                cur,
+                site_id,
             )
             conn.commit()
     except Exception:

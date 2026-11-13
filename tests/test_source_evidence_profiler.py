@@ -15,6 +15,32 @@ from dataController.scraper.structure_sampler import StructureSample, sample_sou
 
 
 class SourceEvidenceProfilerTests(unittest.TestCase):
+    def test_notice_records_outrank_month_archive_regions(self):
+        posts = "".join(
+            f"<li><h2><a href='/weblog/post-{index}'>Release {index}</a></h2>"
+            f"<time datetime='2026-10-{index:02d}'>2026-10-{index:02d}</time></li>"
+            for index in range(1, 7)
+        )
+        months = "".join(
+            f"<li><a href='/weblog/2025/{index}/'>Month {index}</a></li>"
+            for index in range(1, 13)
+        )
+        html = (
+            "<main><section class='news-events'>"
+            f"<ul class='list-news'>{posts}</ul>"
+            "</section><aside class='archive'>"
+            f"<ul class='list-links-small'>{months}</ul>"
+            "</aside></main>"
+        )
+
+        sample = sample_source_structure(html, source_type="html")
+        attempt = diagnose_source_view(html, sample, source_type="html")
+
+        first_group = sample.payload["record_groups"][0]
+        self.assertIn("list-news", first_group["suggested_selector"])
+        self.assertIn("Release 1", first_group["records"][0]["html"])
+        self.assertEqual(attempt.validation.state, SourceViewState.READY)
+
     def test_gallery_title_cells_survive_sampling_without_heading_classes(self):
         raw = (Path(__file__).parent / "fixtures" / "dcinside_board.html").read_text()
         # Full pages contain unrelated headings which are intentionally not sampled.
@@ -29,6 +55,23 @@ class SourceEvidenceProfilerTests(unittest.TestCase):
         view = '<ul><li><a class="post_tit" href="/1"></a>2026-09-06</li><li><a class="post_tit" href="/2"></a>2026-09-05</li></ul>'
         validation = validate_source_view(profile_html_source(raw), profile_html_source(view))
         self.assertIn("FIELD_EVIDENCE_LOST", validation.reason_codes)
+
+    def test_unrelated_page_headings_do_not_imply_record_title_loss(self):
+        raw = SourceEvidenceProfile(
+            source_type="html",
+            record_candidate_count=13,
+            title_evidence_count=5,
+        )
+        view = SourceEvidenceProfile(
+            source_type="html",
+            record_candidate_count=13,
+            title_evidence_count=0,
+        )
+
+        validation = validate_source_view(raw, view)
+
+        self.assertNotIn("FIELD_EVIDENCE_LOST", validation.reason_codes)
+        self.assertEqual(validation.state, SourceViewState.READY)
 
     def test_normal_html_sample_preserves_record_and_navigation_evidence(self):
         html = """

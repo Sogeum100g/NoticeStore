@@ -76,7 +76,15 @@ def _build_features(candidate: Dict[str, Any], target_url: str) -> Dict[str, Any
     method = (candidate.get("method_type") or "GET").upper()
     content_type = (candidate.get("content_type") or "").lower()
     api_url = candidate.get("api_url") or ""
-    data_key_hits = candidate.get("data_key_hits") or []
+    # Replay validation is authoritative when browser capture was incomplete.
+    # In that case the discovery-time candidate intentionally has no body
+    # features, but validate_candidate has independently recovered them.
+    validation_analysis = candidate.get("validation_analysis") or {}
+    data_key_hits = (
+        validation_analysis.get("data_key_hits")
+        or candidate.get("data_key_hits")
+        or []
+    )
     body_shape = candidate.get("body_shape") or ""
     sample = candidate.get("sample") or ""
     payload = candidate.get("payload") or {}
@@ -104,10 +112,28 @@ def _build_features(candidate: Dict[str, Any], target_url: str) -> Dict[str, Any
         "is_post": method == "POST",
         "sample_length_ok": len(sample) >= 80,
         "query_or_body_key_count": len(payload) if isinstance(payload, dict) else 0,
-        "has_repeated_records": bool(candidate.get("has_repeated_records")),
-        "semantic_record_count": int(candidate.get("semantic_record_count") or 0),
-        "title_date_pair_count": int(candidate.get("title_date_pair_count") or 0),
-        "has_notice_terms": bool(candidate.get("has_notice_terms")),
+        "has_repeated_records": bool(
+            validation_analysis.get("has_repeated_records")
+            if validation_analysis
+            else candidate.get("has_repeated_records")
+        ),
+        "semantic_record_count": int(
+            validation_analysis.get("semantic_record_count")
+            if validation_analysis
+            else candidate.get("semantic_record_count") or 0
+        ),
+        "title_date_pair_count": int(
+            validation_analysis.get("title_date_pair_count")
+            if validation_analysis
+            else candidate.get("title_date_pair_count") or 0
+        ),
+        "has_notice_terms": bool(
+            validation_analysis.get("has_notice_terms")
+            if validation_analysis
+            else candidate.get("has_notice_terms")
+        ),
+        "is_single_page_update": bool(candidate.get("is_single_page_update")),
+        "is_youtube_community": bool(candidate.get("is_youtube_community")),
         "body_shape": body_shape,
     }
     return features
@@ -200,6 +226,10 @@ def _score_candidate(candidate: Dict[str, Any], features: Dict[str, Any]) -> tup
         score -= 8
         reasons.append("반복 목록 레코드 증거 없음")
 
+    if features["is_single_page_update"]:
+        score += 28
+        reasons.append("동일 URL 단일 변경 페이지 증거")
+
     if features["title_date_pair_count"] >= 2:
         score += 8
         reasons.append("반복 제목-날짜 쌍 존재")
@@ -209,7 +239,11 @@ def _score_candidate(candidate: Dict[str, Any], features: Dict[str, Any]) -> tup
     if not features["is_same_host"] and not features["has_repeated_records"]:
         score -= 4
         reasons.append("외부 host이며 목록 증거 없음")
-    if features["is_document_html"] and not features["has_repeated_records"]:
+    if (
+        features["is_document_html"]
+        and not features["has_repeated_records"]
+        and not features["is_single_page_update"]
+    ):
         score -= 6
         reasons.append("HTML이지만 반복 목록 증거가 약함")
     if source_kind == "script_other":

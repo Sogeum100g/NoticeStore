@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../settings_wrapper.dart';
+import '../settings_wrapper.dart'; // 프로젝트 구조에 맞는 경로로 확인하세요.
 
 class HowToPayScreen extends StatelessWidget {
   const HowToPayScreen({super.key});
@@ -38,6 +38,7 @@ class HowToPayScreen extends StatelessWidget {
     );
   }
 
+  // 상단 안내 카드
   Widget _buildInfoCard() {
     return Container(
       padding: const EdgeInsets.all(20),
@@ -71,6 +72,7 @@ class HowToPayScreen extends StatelessWidget {
     );
   }
 
+  // 플랜 항목 위젯
   Widget _buildPlanTile({
     required String title,
     required String price,

@@ -10,6 +10,12 @@ from dotenv import load_dotenv
 from openai import OpenAI
 from pydantic import BaseModel, Field
 
+from dataController.openai_adapter import (
+    OpenAIStructuredOutputError,
+    OpenAITokenUsage,
+    call_openai_structured,
+)
+
 try:
     from .candidate_ranker import build_candidate_pool, rank_candidates
 except ImportError:  # pragma: no cover
@@ -21,9 +27,15 @@ CURRENT_DIR = Path(__file__).resolve().parent.parent
 CONFIG_PATH = CURRENT_DIR / "prompt_data.yaml"
 
 SUPPORTED_LLM_PROVIDERS = {"openai", "gemini"}
+OPENAI_REASONING_EFFORTS = {"none", "low", "medium", "high", "xhigh", "max"}
 USD_TO_KRW = 1350
 OPENAI_INPUT_USD_PER_MILLION = 0.40
 OPENAI_OUTPUT_USD_PER_MILLION = 1.60
+OPENAI_MODEL_PRICES = {
+    # input, cached input, cache write, output (USD / 1M tokens)
+    "gpt-4.1-mini": (0.40, 0.10, 0.40, 1.60),
+    "gpt-6-luna": (0.10, 0.01, 0.125, 0.50),
+}
 GEMINI_INPUT_USD_PER_MILLION = 0.30
 GEMINI_OUTPUT_USD_PER_MILLION = 2.50
 
@@ -45,6 +57,14 @@ class CandidateSelectionResponse(BaseModel):
     reason: str = Field(description="이 API를 핵심 데이터로 판단한 명확한 근거")
 
 
+class CandidateSelectionCallError(ValueError):
+    """A billable provider response that failed candidate validation."""
+
+    def __init__(self, message: str, *, usage: Dict[str, Any]) -> None:
+        super().__init__(message)
+        self.usage = usage
+
+
 def _get_llm_provider() -> str:
     provider = os.getenv("LLM_PROVIDER", "openai").strip().lower()
     if provider == "google":
@@ -64,6 +84,37 @@ def _get_openai_model() -> str:
     # 과거 OpenAI 호환 Proxy에서 사용한 provider prefix는 OpenAI API 모델
     # 식별자가 아니므로 직접 호출 시 제거한다.
     return model.removeprefix("openai/")
+
+
+def _get_openai_api_key() -> str:
+    """Return the key assigned to API candidate/view selection."""
+    api_key = (
+        os.getenv("OPENAI_API_KEY_API_SELECTOR")
+        # Backward compatibility for deployments that have not renamed the key yet.
+        or os.getenv("OPEN_AI_API_KEY_SELECT_API")
+        or os.getenv("OPENAI_API_KEY")
+    )
+    if not api_key:
+        raise RuntimeError(
+            "OPENAI_API_KEY_API_SELECTOR 또는 OPENAI_API_KEY 환경 변수가 비어 있습니다."
+        )
+    return api_key
+
+
+def _get_openai_reasoning_effort() -> Optional[str]:
+    value = os.getenv("OPENAI_API_SELECTOR_REASONING_EFFORT") or os.getenv(
+        "OPENAI_REASONING_EFFORT"
+    )
+    if not value:
+        return None
+    effort = value.strip().casefold()
+    if effort not in OPENAI_REASONING_EFFORTS:
+        supported = ", ".join(sorted(OPENAI_REASONING_EFFORTS))
+        raise RuntimeError(
+            "OPENAI_API_SELECTOR_REASONING_EFFORT는 다음 값 중 하나여야 합니다: "
+            f"{supported} (현재: {value!r})"
+        )
+    return effort
 
 
 def _get_gemini_model() -> str:
@@ -100,6 +151,49 @@ def _estimate_cost_krw(
     return cost_in + cost_out
 
 
+def _openai_usage_data(
+    *,
+    model: str,
+    tokens: OpenAITokenUsage,
+    reasoning_effort: Optional[str],
+) -> Dict[str, Any]:
+    prices = OPENAI_MODEL_PRICES.get(model)
+    cached_tokens = min(tokens.cached_input_tokens, tokens.input_tokens)
+    cache_write_tokens = min(
+        tokens.cache_write_input_tokens,
+        max(tokens.input_tokens - cached_tokens, 0),
+    )
+    uncached_tokens = max(
+        tokens.input_tokens - cached_tokens - cache_write_tokens,
+        0,
+    )
+    total_krw = None
+    if prices is not None:
+        input_price, cached_price, cache_write_price, output_price = prices
+        total_krw = (
+            (uncached_tokens / 1_000_000) * input_price
+            + (cached_tokens / 1_000_000) * cached_price
+            + (cache_write_tokens / 1_000_000) * cache_write_price
+            + (tokens.output_tokens / 1_000_000) * output_price
+        ) * USD_TO_KRW
+    usage: Dict[str, Any] = {
+        "provider": "openai",
+        "model": model,
+        "input_tokens": tokens.input_tokens,
+        "output_tokens": tokens.output_tokens,
+        "thought_tokens": tokens.thought_tokens,
+        "cached_input_tokens": tokens.cached_input_tokens,
+        "cache_write_input_tokens": tokens.cache_write_input_tokens,
+        "cost": total_krw,
+        "cost_status": (
+            "estimated" if total_krw is not None else "unknown_model"
+        ),
+    }
+    if reasoning_effort is not None:
+        usage["reasoning_effort"] = reasoning_effort
+    return usage
+
+
 def classify_candidate_decision(
     ranked_candidates: List[Dict[str, Any]],
 ) -> Tuple[str, str]:
@@ -111,6 +205,8 @@ def classify_candidate_decision(
     top_score = top.get("score", 0)
     top_features = top.get("features") or {}
     has_records = bool(top_features.get("has_repeated_records"))
+    is_single_page_update = bool(top_features.get("is_single_page_update"))
+    is_youtube_community = bool(top_features.get("is_youtube_community"))
 
     if (
         top_features.get("looks_like_static_asset")
@@ -118,6 +214,18 @@ def classify_candidate_decision(
         or top_features.get("looks_like_non_content")
     ):
         return "reject_or_observe_more", "상위 후보가 정적 자원 또는 telemetry 잡음입니다."
+
+    if is_single_page_update and top_features.get("is_exact_target"):
+        return (
+            "accept_rule",
+            "등록 URL의 본문 변경을 한 건의 공지로 추적하는 단일 페이지입니다.",
+        )
+
+    if is_youtube_community and top_features.get("is_exact_target"):
+        return (
+            "accept_rule",
+            "등록 URL에서 YouTube 커뮤니티 게시물 구조를 확인했습니다.",
+        )
 
     if len(ranked_candidates) == 1:
         if has_records and top_score >= RULE_ONLY_SINGLE_THRESHOLD:
@@ -202,6 +310,7 @@ def _optimize_for_llm(candidates: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                     "semantic_record_count": features.get("semantic_record_count"),
                     "title_date_pair_count": features.get("title_date_pair_count"),
                     "has_notice_terms": features.get("has_notice_terms"),
+                    "is_single_page_update": features.get("is_single_page_update"),
                     "looks_like_non_content": features.get("looks_like_non_content"),
                     "is_json_like": features.get("is_json_like"),
                     "is_jsonp_like": features.get("is_jsonp_like"),
@@ -214,53 +323,73 @@ def _optimize_for_llm(candidates: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 
 def _call_openai_select_candidate(optimized_candidates: List[Dict[str, Any]]) -> Dict[str, Any]:
-    api_key = os.getenv("OPEN_AI_API_KEY_SELECT_API") or os.getenv("OPENAI_API_KEY")
-    if not api_key:
-        raise RuntimeError(
-            "OPEN_AI_API_KEY_SELECT_API 또는 OPENAI_API_KEY 환경 변수가 비어 있습니다."
-        )
-
+    api_key = _get_openai_api_key()
     model = _get_openai_model()
+    reasoning_effort = _get_openai_reasoning_effort()
 
     client = OpenAI(api_key=api_key)
     prompt = _build_candidate_prompt(optimized_candidates)
 
-    response = client.chat.completions.parse(
+    try:
+        response = call_openai_structured(
+            client=client,
+            model=model,
+            prompt=prompt,
+            response_model=CandidateSelectionResponse,
+            reasoning_effort=reasoning_effort,
+        )
+    except OpenAIStructuredOutputError as exc:
+        usage_data = _openai_usage_data(
+            model=model,
+            tokens=exc.usage,
+            reasoning_effort=reasoning_effort,
+        )
+        usage_data.update(
+            {
+                "status": "failed",
+                "error_type": type(exc.__cause__ or exc).__name__,
+                "error": str(exc)[:500],
+                "response_id": exc.response_id,
+                "finish_reason": exc.finish_reason,
+            }
+        )
+        logger.info(
+            "📊 [%s] API Selection 실패 | Tokens: (In:%s / Out:%s / Thought:%s) "
+            "| Estimated Cost: %s",
+            model,
+            usage_data["input_tokens"],
+            usage_data["output_tokens"],
+            usage_data["thought_tokens"],
+            (
+                f"₩{usage_data['cost']:.4f}"
+                if usage_data["cost"] is not None
+                else "미확정"
+            ),
+        )
+        raise CandidateSelectionCallError(str(exc), usage=usage_data) from exc
+
+    usage_data = _openai_usage_data(
         model=model,
-        messages=[{"role": "user", "content": prompt}],
-        response_format=CandidateSelectionResponse,
-    )
-
-    parsed = response.choices[0].message.parsed if response.choices else None
-    if parsed is None:
-        raise ValueError("OpenAI 응답에서 구조화된 후보 선택 결과를 얻지 못했습니다.")
-
-    usage = response.usage
-    in_tokens = usage.prompt_tokens if usage else 0
-    out_tokens = usage.completion_tokens if usage else 0
-    total_krw = _estimate_cost_krw(
-        in_tokens,
-        out_tokens,
-        OPENAI_INPUT_USD_PER_MILLION,
-        OPENAI_OUTPUT_USD_PER_MILLION,
+        tokens=response.usage,
+        reasoning_effort=reasoning_effort,
     )
 
     logger.info("OpenAI API 직접 호출 완료 (입력 데이터 개수: %d)", len(optimized_candidates))
     logger.info(
-        "📊 [%s] API Selection | Tokens: (In:%s / Out:%s) | Estimated Cost: ₩%.4f",
+        "📊 [%s] API Selection | Tokens: (In:%s / Out:%s / Thought:%s) | "
+        "Estimated Cost: %s",
         model,
-        in_tokens,
-        out_tokens,
-        total_krw,
+        usage_data["input_tokens"],
+        usage_data["output_tokens"],
+        usage_data["thought_tokens"],
+        (
+            f"₩{usage_data['cost']:.4f}"
+            if usage_data["cost"] is not None
+            else "미확정"
+        ),
     )
-    result = parsed.model_dump()
-    result["_usage"] = {
-        "provider": "openai",
-        "model": model,
-        "input_tokens": in_tokens,
-        "output_tokens": out_tokens,
-        "cost": total_krw,
-    }
+    result = response.value.model_dump()
+    result["_usage"] = usage_data
     return result
 
 
@@ -345,6 +474,7 @@ async def select_with_llm(
     llm_reason: str,
 ) -> Optional[Dict[str, Any]]:
     optimized_candidates = _optimize_for_llm(llm_candidates)
+    response_data: Dict[str, Any] = {}
     try:
         provider, model = _get_active_provider_and_model()
     except RuntimeError:
@@ -362,6 +492,9 @@ async def select_with_llm(
         selection_reason = response_data.get("reason", "")
         if selected_index == -1:
             logger.info("🛑 LLM이 입력 후보 중 유효한 목록 데이터가 없다고 판정했습니다.")
+            if llm_candidates:
+                llm_candidates[0]["_llm_usage"] = response_data.get("_usage") or {}
+                llm_candidates[0]["_llm_attempted"] = True
             return None
 
         selected_candidate = next(
@@ -378,7 +511,7 @@ async def select_with_llm(
         selected["_llm_usage"] = response_data.get("_usage") or {}
         return selected
 
-    except Exception:
+    except Exception as exc:
         logger.warning(
             "⚠️ %s/%s 선택 실패, 규칙 기반 fallback을 사용합니다.",
             provider,
@@ -391,6 +524,10 @@ async def select_with_llm(
             f"{provider}/{model} 선택 실패로 규칙 기반 최상위 후보를 fallback 선택했습니다."
         )
         fallback["llm_gate_reason"] = llm_reason
+        failed_usage = getattr(exc, "usage", None) or response_data.get("_usage")
+        if failed_usage:
+            fallback["_llm_usage"] = failed_usage
+            fallback["_llm_attempted"] = True
         return fallback
 
 

@@ -29,11 +29,14 @@ prompts:
     1. 실제 리스트 데이터를 담은 후보를 선택합니다.
        - 제목, 날짜, 작성자, 본문, 마감일, 총개수, 리스트 배열 같은 게시물 메타데이터는 강한 정답 신호입니다.
        - 커스텀 필드(예: ZZ_TITLE, ZZ_END_DT, article_title)도 제목/날짜 필드로 해석 가능하면 유효합니다.
+       - 날짜는 필수 조건이 아닙니다. 반복되는 제목과 상세 URL, 레코드 ID,
+         상품 가격·상태 같은 보조 필드가 있으면 날짜 없는 목록도 유효합니다.
     2. 응답 형식이 아니라 실제 목록 증거를 우선합니다.
        - JSON, JSONP, HTML 모두 실제 반복 레코드가 확인되면 동등한 데이터 원본입니다.
        - has_repeated_records, semantic_record_count, title_date_pair_count를 강한 정답 신호로 사용하십시오.
     3. 등록 대상 URL 자체도 정상적인 정답일 수 있습니다.
-       - is_exact_target=true이고 HTML 본문에 반복되는 제목·날짜 목록이 있으면 적극 선택하십시오.
+       - is_exact_target=true이고 HTML 본문에 반복되는 레코드 구조와 제목이
+         있으면 날짜 유무와 관계없이 적극 선택하십시오.
     4. score 는 참고만 하십시오.
        - score 가 높더라도 sample 이 telemetry, 정적 스크립트, 검색 보조 API처럼 보이면 선택하지 마십시오.
 
@@ -118,6 +121,10 @@ prompts:
       사용합니다. 상세 URL에 안정적인 ID 근거가 있는데 external_id를
       생략하지 마십시오.
     - evidence_ids에는 판단 근거가 된 입력 evidence ID만 포함합니다.
+    - retry_feedback이 있으면 이전 결정론적 규칙이 안전 게이트에서 거부된
+      이유입니다. FIELD_COVERAGE_REGRESSION_* 필드는 구조 보존 입력에 실제
+      근거가 있을 때 반드시 복구하고, COVERAGE_MISMATCH이면 더 정확한 반복
+      레코드 경계를 선택하십시오. 근거가 없는 값을 만들어내지는 마십시오.
     - 임의 코드, 스크립트, 네트워크 요청 또는 존재하지 않는 selector/path를 만들지 않습니다.
 
     필드 discriminator 규칙:
@@ -139,9 +146,9 @@ prompts:
     - 레코드 자체 data-* 예시:
       {{"kind":"html","selector":":scope","source":"attribute","attribute":"data-no","exclude_selectors":[],"transforms":["strip"]}}
     - JSON 예시:
-      {{"kind":"json","path":"$.title","template":null,"template_fields":{{}},"transforms":["normalize_space"]}}
+      {{"kind":"json","path":"$.title","template":null,"template_fields":[],"transforms":["normalize_space"]}}
     - JSON 상세 URL 템플릿 예시(detail_url 전용):
-      {{"kind":"json","path":null,"template":"https://example.com/jobs/{{external_id}}","template_fields":{{"external_id":"$.realId"}},"transforms":[]}}
+      {{"kind":"json","path":null,"template":"https://example.com/jobs/{{external_id}}","template_fields":[{{"name":"external_id","path":"$.realId"}}],"transforms":[]}}
 
     출력은 반드시 ExtractorRuleV1 구조만 반환하십시오.
 
@@ -178,6 +185,13 @@ prompts:
     - 필드가 서로 다른 레코드에서 결합됐거나 상세 URL 근거가 없습니다.
     - 일부 표본만 맞고 규칙 전체를 신뢰하기 어렵습니다.
     - 근거가 부족하거나 애매합니다.
+
+    출력 계약:
+    - decision이 pass이면 reason_codes는 반드시 []이고 confidence는 0.8 이상입니다.
+    - reason_codes가 하나라도 있으면 decision은 반드시 fail입니다.
+    - decision이 fail이면 reason_codes를 하나 이상 반환합니다.
+    - evaluation_date와 evaluation_timezone을 현재 시각 기준으로 사용하십시오.
+      모델의 지식 기준일을 현재 날짜로 간주하지 마십시오.
 
     애매하면 반드시 fail을 반환하십시오. 결과를 수정하거나 새 공지를 만들지
     말고 ResultEvaluationV2 구조로 승인 또는 거부만 반환하십시오. 출력의

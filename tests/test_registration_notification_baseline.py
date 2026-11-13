@@ -4,6 +4,7 @@ from unittest.mock import patch
 from repositories.notice_repo import (
     activate_site_after_successful_sync,
     add_user_subscription,
+    grant_notice_visibility_with_cursor,
     record_site_submission,
 )
 from dataController.scraper.scrape_auto import _complete_structured_processing
@@ -49,6 +50,20 @@ class _Connection:
 
 
 class RegistrationNotificationBaselineTests(unittest.TestCase):
+    def test_current_snapshot_is_granted_without_site_history(self):
+        cursor = _Cursor()
+
+        grant_notice_visibility_with_cursor(
+            cursor,
+            site_id=42,
+            current_notice_ids=[101, 102, 102],
+        )
+
+        query, params = cursor.executions[0]
+        self.assertIn("subscription_visible_notices", query)
+        self.assertNotIn("registration_completed_at", query)
+        self.assertEqual(params, ([101, 102], 42))
+
     def test_new_attempt_resets_stale_failure_but_preserves_active_site(self):
         cursor = _Cursor()
         connection = _Connection(cursor)
@@ -85,8 +100,8 @@ class RegistrationNotificationBaselineTests(unittest.TestCase):
         self.assertTrue(result)
         query, params = cursor.executions[0]
         self.assertIn("registration_completed_at", query)
-        self.assertIn("crawl_status", query)
-        self.assertIn("ELSE NULL", query)
+        self.assertIn("CURRENT_TIMESTAMP, NULL", query)
+        self.assertNotIn("crawl_status", query)
         self.assertEqual(params, (9, "학교 공지", 42))
         self.assertTrue(connection.committed)
 

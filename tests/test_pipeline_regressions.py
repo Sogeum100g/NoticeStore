@@ -37,7 +37,11 @@ from dataController.selector.detect_api_auto import (
 FIXTURE_DIR = Path(__file__).parent / "fixtures"
 
 
-def _youtube_posts_html(assignment: str = "var ytInitialData =") -> str:
+def _youtube_posts_html(
+    assignment: str = "var ytInitialData =",
+    *,
+    post_count: int = 2,
+) -> str:
     data = {
         "contents": [
             {
@@ -47,7 +51,7 @@ def _youtube_posts_html(assignment: str = "var ytInitialData =") -> str:
                     "publishedTimeText": {"runs": [{"text": f"{index}일 전"}]},
                 }
             }
-            for index in range(1, 3)
+            for index in range(1, post_count + 1)
         ]
     }
     return (
@@ -148,6 +152,45 @@ class StoredApiRegressionTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result["_pending_persistence"])
         select_by_site_id.assert_called_once_with(42)
         select_by_url.assert_called_once_with("https://final.example/notices")
+
+    async def test_api_reused_from_another_site_is_persisted_for_target_site(self):
+        cached = {
+            "site_id": 22,
+            "api_id": 16,
+            "api_url": "https://public.example/notices.json",
+            "method_type": "GET",
+        }
+        with (
+            patch(
+                "dataController.selector.detect_api_auto.validate_public_url",
+                return_value=SimpleNamespace(url="https://public.example/notices"),
+            ),
+            patch(
+                "dataController.selector.detect_api_auto.notice_repo."
+                "select_api_by_site_id",
+                return_value=None,
+            ),
+            patch(
+                "dataController.selector.detect_api_auto.notice_repo.select_api",
+                return_value=cached,
+            ),
+            patch(
+                "dataController.selector.detect_api_auto.notice_repo."
+                "update_site_crawl_state",
+            ),
+            patch(
+                "dataController.selector.detect_api_auto.validate_candidate",
+                new=AsyncMock(return_value=("passed", "fixture passed")),
+            ),
+        ):
+            result = await find_api(
+                "https://public.example/notices",
+                site_id=96,
+            )
+
+        self.assertEqual(result["site_id"], 96)
+        self.assertTrue(result["_pending_persistence"])
+        self.assertNotIn("api_id", result)
 
     async def test_valid_stored_api_skips_collection_and_selector_llm(self):
         cached = {
@@ -272,12 +315,12 @@ class ResponseBodyLimitRegressionTests(unittest.TestCase):
             "https://public.example/notices",
         )
 
-    def test_youtube_posts_document_passes_semantic_gate(self):
+    def test_single_youtube_post_document_passes_semantic_gate(self):
         response = Mock()
         response.status_code = 200
         response.headers = {"Content-Type": "text/html; charset=UTF-8"}
         response.encoding = "utf-8"
-        response.text = _youtube_posts_html()
+        response.text = _youtube_posts_html(post_count=1)
 
         with patch(
             "dataController.selector.detect_api_auto.safe_request",
@@ -291,11 +334,50 @@ class ResponseBodyLimitRegressionTests(unittest.TestCase):
             status, reason = _sync_validate_candidate(candidate)
 
         self.assertEqual(status, "passed")
-        self.assertIn("records=2", reason)
+        self.assertIn("records=1", reason)
+        self.assertTrue(candidate["is_youtube_community"])
+        self.assertFalse(
+            candidate["validation_analysis"]["has_repeated_records"]
+        )
         self.assertEqual(
             candidate["validation_analysis"]["analysis_kind"],
             "youtube_yt_initial_data",
         )
+
+    def test_mutable_single_page_document_passes_semantic_gate(self):
+        body = """
+        <html><body><header>기관 홈</header><main>
+          <p>회원가입 정보가 초기화되었으니 새로 가입 후 확인 바랍니다.</p>
+          <p>교외 인턴십을 수행한 학생은 설문에 응답하여 주십시오.</p>
+          <p>마일리지 환급 일정은 추후 다시 안내할 예정입니다.</p>
+        </main></body></html>
+        """
+        response = Mock()
+        response.status_code = 200
+        response.url = "https://public.example/status"
+        response.headers = {"Content-Type": "text/html; charset=UTF-8"}
+        response.encoding = "utf-8"
+        response.text = body
+
+        with patch(
+            "dataController.selector.detect_api_auto.safe_request",
+            return_value=response,
+        ):
+            candidate = {
+                "api_url": "https://public.example/status",
+                "method_type": "GET",
+                "source_kind": "document_html",
+            }
+            status, reason = _sync_validate_candidate(candidate)
+
+        self.assertEqual(status, "passed")
+        self.assertIn("단일 변경 페이지", reason)
+        self.assertTrue(candidate["is_single_page_update"])
+        self.assertEqual(
+            candidate["validation_analysis"]["analysis_kind"],
+            "single_page_update",
+        )
+        self.assertIn("_validated_response_snapshot", candidate)
 
 
 class YouTubeCommunityExtractionRegressionTests(unittest.TestCase):
@@ -443,6 +525,34 @@ class ProcessingStateRegressionTests(unittest.TestCase):
             },
         )
         self.assertEqual(decision, "unchanged")
+
+    def test_old_html_extractor_rule_reprocesses_retry_exhausted_once(self):
+        api = {
+            "extractor_config": {
+                "version": 2,
+                "source_type": "html",
+                "record_css": "ul.card_list > li",
+            }
+        }
+
+        decision = _refresh_html_extractor_decision("retry_exhausted", api)
+
+        self.assertEqual(decision, "process")
+
+    def test_claimed_html_upgrade_keeps_retry_exhausted_locked(self):
+        decision = _refresh_html_extractor_decision(
+            "retry_exhausted",
+            {
+                "extractor_config": {
+                    "version": 2,
+                    "retry_recovery_version": 6,
+                    "source_type": "html",
+                    "record_css": "ul.card_list > li",
+                }
+            },
+        )
+
+        self.assertEqual(decision, "retry_exhausted")
 
     def test_old_notice_identity_rule_reprocesses_unchanged_source(self):
         decision = _refresh_notice_identity_decision(

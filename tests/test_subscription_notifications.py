@@ -120,6 +120,10 @@ class NotificationEventCreationTests(unittest.TestCase):
                 side_effect=lambda *args, **kw: order.append("event") or [501],
             ) as create_events,
             patch(
+                "repositories.notice_repo.grant_notice_visibility_with_cursor",
+                side_effect=lambda *args, **kw: order.append("visibility"),
+            ) as grant_visibility,
+            patch(
                 "repositories.notice_repo._activate_site_after_successful_sync_with_cursor",
                 side_effect=lambda *args: order.append("activate"),
             ),
@@ -129,8 +133,12 @@ class NotificationEventCreationTests(unittest.TestCase):
         self.assertEqual(result["new_notice_ids"], [102])
         self.assertEqual(result["new_notice_count"], 1)
         self.assertEqual(result["notification_event_ids"], [501])
-        self.assertEqual(order, ["event", "activate"])
+        self.assertEqual(order, ["event", "visibility", "activate"])
         self.assertEqual(create_events.call_args.kwargs["new_notice_ids"], [102])
+        self.assertCountEqual(
+            grant_visibility.call_args.kwargs["current_notice_ids"],
+            [101, 102],
+        )
         self.assertEqual(connection.commits, 1)
 
 

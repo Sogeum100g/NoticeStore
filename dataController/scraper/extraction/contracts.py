@@ -118,8 +118,12 @@ class ResultEvaluationRequestV2(_ExtractionContract):
     rule: ExtractorRuleV1
     metrics: RuleValidationMetrics
     semantic_diagnostic_codes: List[
-        Literal["COVERAGE_MISMATCH", "OVER_EXTRACTION"]
-    ] = Field(default_factory=list, max_length=2)
+        Literal[
+            "COVERAGE_MISMATCH",
+            "OVER_EXTRACTION",
+            "FIELD_COVERAGE_REGRESSION_AUTHOR",
+        ]
+    ] = Field(default_factory=list, max_length=3)
     samples: List[EvaluatedNoticeEvidenceV2] = Field(min_length=1, max_length=6)
     excluded_records: List[SourceRecordEvidenceV1] = Field(
         default_factory=list,

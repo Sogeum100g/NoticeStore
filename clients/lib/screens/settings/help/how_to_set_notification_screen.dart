@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../settings_wrapper.dart';
+import '../settings_wrapper.dart'; // 프로젝트 구조에 맞는 경로로 확인하세요.
 
 class HowToSetNotificationScreen extends StatelessWidget {
   const HowToSetNotificationScreen({super.key});
@@ -36,6 +36,7 @@ class HowToSetNotificationScreen extends StatelessWidget {
     );
   }
 
+  // 상단 시각적 요소 (사진의 느낌을 살린 아이콘 조합)
   Widget _buildIllustration() {
     return Center(
       child: Container(

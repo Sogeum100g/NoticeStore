@@ -116,6 +116,10 @@ class NoticeSyncIdentityTests(unittest.TestCase):
                 "_insert_or_update_notice_result_with_cursor",
                 side_effect=[(101, True), (102, True)],
             ) as insert,
+            patch(
+                "dataController.scraper.notice_sync.notice_repo."
+                "_activate_site_after_successful_sync_with_cursor",
+            ),
         ):
             connection = MagicMock()
             cursor = MagicMock()
@@ -162,6 +166,10 @@ class NoticeSyncIdentityTests(unittest.TestCase):
                 "dataController.scraper.notice_sync.notice_repo."
                 "_insert_or_update_notice_result_with_cursor",
                 side_effect=[(101, True), (101, False)],
+            ),
+            patch(
+                "dataController.scraper.notice_sync.notice_repo."
+                "_activate_site_after_successful_sync_with_cursor",
             ),
         ):
             connection = MagicMock()

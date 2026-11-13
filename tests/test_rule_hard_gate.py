@@ -324,7 +324,7 @@ class RuleHardGateTests(unittest.TestCase):
             {
                 "title": f"공지 {index}",
                 "author": None,
-                "published_at": None,
+                "published_at": "2026-08-30",
                 "detail_url": f"https://example.com/notice/{index}",
                 "external_id": str(index),
             }
@@ -377,6 +377,82 @@ class RuleHardGateTests(unittest.TestCase):
         self.assertFalse(gate.passed)
         self.assertIn(
             "FIELD_COVERAGE_REGRESSION_DETAIL_URL",
+            gate.reason_codes,
+        )
+
+    def test_author_coverage_regression_is_semantic_diagnostic(self):
+        baseline_notices = [
+            {
+                "title": f"공지 {index}",
+                "author": "행정팀",
+                "published_at": "2026-08-30",
+                "detail_url": f"https://example.com/notice/{index}",
+                "external_id": str(index),
+            }
+            for index in range(4)
+        ]
+        execution = RuleExecutionResult(
+            status="success",
+            source_record_count=4,
+            notices=[
+                {**notice, "author": None}
+                for notice in baseline_notices
+            ],
+            evidence=[evidence(index) for index in range(4)],
+            rejected_evidence=[],
+            rejected_record_count=0,
+        )
+
+        gate = validate_rule_execution(
+            execution,
+            rule=html_rule(),
+            semantic_record_count=4,
+            baseline_notices=baseline_notices,
+        )
+
+        self.assertTrue(gate.passed)
+        self.assertNotIn(
+            "FIELD_COVERAGE_REGRESSION_AUTHOR",
+            gate.reason_codes,
+        )
+        self.assertIn(
+            "FIELD_COVERAGE_REGRESSION_AUTHOR",
+            gate.semantic_diagnostic_codes,
+        )
+
+    def test_detail_url_identity_can_replace_redundant_external_id(self):
+        baseline_notices = [
+            {
+                "title": f"공지 {index}",
+                "author": None,
+                "published_at": "2026-08-30",
+                "detail_url": f"https://example.com/notice/{index}",
+                "external_id": str(index),
+            }
+            for index in range(4)
+        ]
+        execution = RuleExecutionResult(
+            status="success",
+            source_record_count=4,
+            notices=[
+                {**notice, "external_id": None}
+                for notice in baseline_notices
+            ],
+            evidence=[evidence(index) for index in range(4)],
+            rejected_evidence=[],
+            rejected_record_count=0,
+        )
+
+        gate = validate_rule_execution(
+            execution,
+            rule=html_rule(),
+            semantic_record_count=4,
+            baseline_notices=baseline_notices,
+        )
+
+        self.assertTrue(gate.passed)
+        self.assertNotIn(
+            "FIELD_COVERAGE_REGRESSION_EXTERNAL_ID",
             gate.reason_codes,
         )
 
