@@ -4,14 +4,17 @@ import '../models/favorite_notice_model.dart';
 import '../services/favorite_service.dart';
 
 class FavoriteProvider with ChangeNotifier {
+  // --- 1. 상태 변수 ---
   List<FavoriteFolder> _folders = [];
   bool _isLoading = false;
 
+  // --- Getters ---
   List<FavoriteFolder> get folders => _folders;
   bool get isLoading => _isLoading;
-
+  
   final FavoriteService _favoriteService = FavoriteService();
 
+  // --- 내부 유틸리티: ID로 폴더 찾기 ---
   FavoriteFolder? _findFolder(int folderId) {
     for (var f in _folders) {
       if (f.folderId == folderId) return f;
@@ -22,6 +25,7 @@ class FavoriteProvider with ChangeNotifier {
     return null;
   }
 
+  // --- 2. 초기화 및 로드 (💡 조용한 동기화 옵션 추가) ---
   Future<void> loadFavorites({bool silent = false}) async {
     // silent가 true일 때는 화면 중앙의 로딩 바를 띄우지 않습니다.
     if (!silent) {
@@ -39,10 +43,13 @@ class FavoriteProvider with ChangeNotifier {
     }
   }
 
+  // --- 3. 폴더 관리 로직 ---
+
   Future<void> createFavoriteFolder(String folderName, {int? parentFolderId}) async {
     final trimmedName = folderName.trim();
     if (trimmedName.isEmpty) return;
 
+    // 💡 생성은 서버에서 부여하는 새 ID가 필요하므로 조용한 동기화 사용
     final success = await _favoriteService.createFolder(trimmedName, parentFolderId: parentFolderId);
     if (success) {
       await loadFavorites(silent: true);
@@ -53,22 +60,24 @@ class FavoriteProvider with ChangeNotifier {
     final trimmedName = newName.trim();
     if (trimmedName.isEmpty) return;
 
+    // 💡 낙관적 업데이트
     final folder = _findFolder(folderId);
     String? oldName;
     if (folder != null) {
       oldName = folder.folderName;
       folder.folderName = trimmedName;
-      notifyListeners();
+      notifyListeners(); // UI 즉시 반영
     }
 
     final success = await _favoriteService.renameFolder(folderId, trimmedName);
     if (!success && folder != null && oldName != null) {
-      folder.folderName = oldName;
+      folder.folderName = oldName; // 실패 시 롤백
       notifyListeners();
     }
   }
 
   Future<void> deleteFavoriteFolder(int folderId) async {
+    // 💡 낙관적 업데이트: 로컬에서 먼저 삭제
     int targetIndex = _folders.indexWhere((f) => f.folderId == folderId);
     if (targetIndex != -1) {
       _folders.removeAt(targetIndex);
@@ -81,13 +90,15 @@ class FavoriteProvider with ChangeNotifier {
         }
       }
     }
-    notifyListeners();
+    notifyListeners(); // UI 즉시 반영
 
     final success = await _favoriteService.deleteFolder(folderId);
     if (!success) {
-      await loadFavorites(silent: true);
+      await loadFavorites(silent: true); // 실패 시 전체 복구
     }
   }
+
+  // --- 4. 키워드 관리 로직 ---
 
   List<String> getKeywordsForFolder(int folderId) {
     return _findFolder(folderId)?.keywords ?? [];
@@ -97,6 +108,7 @@ class FavoriteProvider with ChangeNotifier {
     final trimmedKeyword = keyword.trim();
     if (trimmedKeyword.isEmpty) return;
 
+    // 💡 낙관적 업데이트
     final folder = _findFolder(folderId);
     if (folder != null && !folder.keywords.contains(trimmedKeyword)) {
       folder.keywords.add(trimmedKeyword);
@@ -105,12 +117,13 @@ class FavoriteProvider with ChangeNotifier {
 
     final success = await _favoriteService.addFolderKeyword(folderId, trimmedKeyword);
     if (!success && folder != null) {
-      folder.keywords.remove(trimmedKeyword);
+      folder.keywords.remove(trimmedKeyword); // 롤백
       notifyListeners();
     }
   }
 
   Future<void> removeKeywordFromFolder(int folderId, String keyword) async {
+    // 💡 낙관적 업데이트
     final folder = _findFolder(folderId);
     if (folder != null) {
       folder.keywords.remove(keyword);
@@ -119,12 +132,15 @@ class FavoriteProvider with ChangeNotifier {
 
     final success = await _favoriteService.removeFolderKeyword(folderId, keyword);
     if (!success && folder != null) {
-      folder.keywords.add(keyword);
+      folder.keywords.add(keyword); // 롤백
       notifyListeners();
     }
   }
 
+  // --- 5. 공지 관리 로직 ---
+
   Future<void> addNoticeToFolder(int folderId, int noticeId) async {
+    // 💡 공지 추가는 전체 공지 데이터(날짜 등)를 불러와야 하므로 조용한 동기화 사용
     final success = await _favoriteService.addNoticeToFolder(folderId, noticeId);
     if (success) {
       await loadFavorites(silent: true);
@@ -132,6 +148,7 @@ class FavoriteProvider with ChangeNotifier {
   }
 
   Future<void> removeNoticeFromFolder(int folderId, int noticeId) async {
+    // 💡 낙관적 업데이트
     final folder = _findFolder(folderId);
     if (folder != null) {
       folder.notices.removeWhere((n) => n.noticeId == noticeId);
@@ -140,30 +157,36 @@ class FavoriteProvider with ChangeNotifier {
 
     final success = await _favoriteService.removeNoticeFromFolder(folderId, noticeId);
     if (!success) {
-      await loadFavorites(silent: true);
+      await loadFavorites(silent: true); // 실패 시 원상 복구
     }
   }
 
+  // 💡 폴더 비우기 전용 메서드 (UI 1회 갱신으로 렉 완벽 해결)
   Future<void> clearFavoriteFolder(int folderId) async {
     final folder = _findFolder(folderId);
     if (folder == null || folder.notices.isEmpty) return;
 
+    // 1. 삭제할 공지 리스트를 메모리에 임시 복사
     final noticesToDelete = List<FavoriteNotice>.from(folder.notices);
 
+    // 2. 낙관적 업데이트: 프론트엔드 리스트를 한 번에 싹 비웁니다.
     folder.notices.clear();
 
+    // 3. UI 갱신: 단 한 번만 호출되므로 렉이 발생하지 않습니다.
     notifyListeners();
 
     try {
+      // 4. 백그라운드에서 API 병렬 통신 (화면은 이미 비워져 있음)
       await Future.wait(noticesToDelete.map(
               (n) => _favoriteService.removeNoticeFromFolder(folderId, n.noticeId)
       ));
     } catch (e) {
       debugPrint("❌ 폴더 비우기 에러: $e");
-      await loadFavorites(silent: true);
+      await loadFavorites(silent: true); // 실패 시 조용히 원상 복구
     }
   }
 
+  // --- 6. 폴더 순서 변경 로직 ---
   Future<void> reorderFolders(int oldIndex, int newIndex) async {
     if (oldIndex < newIndex) newIndex -= 1;
 
@@ -205,6 +228,7 @@ class FavoriteProvider with ChangeNotifier {
     final sourceFolder = _findFolder(sourceFolderId);
     if (sourceFolder == null || sourceFolder.notices.isEmpty) return;
 
+    // 💡 UI에서 공지가 사라지는 연출을 먼저 보여줍니다 (낙관적 UI 효과)
     final noticesToMove = List<FavoriteNotice>.from(sourceFolder.notices);
     sourceFolder.notices.clear();
     notifyListeners();
@@ -214,10 +238,11 @@ class FavoriteProvider with ChangeNotifier {
         _favoriteService.addNoticeToFolder(targetFolderId, notice.noticeId),
         _favoriteService.removeNoticeFromFolder(sourceFolderId, notice.noticeId),
       ]));
+      // 이동 완료 후 서버 전체 상태와 동기화
       await loadFavorites(silent: true);
     } catch (e) {
       debugPrint("❌ 일괄 이동 에러: $e");
-      await loadFavorites(silent: true);
+      await loadFavorites(silent: true); // 에러 발생 시 원래대로 복구
     }
   }
 }
