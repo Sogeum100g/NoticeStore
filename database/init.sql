@@ -36,6 +36,9 @@ CREATE TABLE sites (
     validation_error TEXT,
     last_validated_at TIMESTAMPTZ,
 
+    next_crawl_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    crawl_lease_until TIMESTAMPTZ,
+
     CONSTRAINT uq_sites_site_url UNIQUE (site_url),
     CONSTRAINT ck_sites_crawl_status CHECK (
         crawl_status IS NULL

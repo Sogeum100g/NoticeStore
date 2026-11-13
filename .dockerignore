@@ -40,7 +40,6 @@ legacy
 
 *.log
 *.pid
-celerybeat-schedule*
 notices_*.csv
 current_schema.sql
 *.pdf
