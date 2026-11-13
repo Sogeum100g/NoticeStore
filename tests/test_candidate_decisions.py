@@ -96,7 +96,7 @@ class OpenAICandidateSelectionTests(unittest.TestCase):
             "OPENAI_API_KEY_API_SELECTOR": "test-openai-key",
             "OPENAI_MODEL": "gpt-4.1-mini",
         },
-        clear=False,
+        clear=True,
     )
     @patch("dataController.selector.candidate_selector.OpenAI")
     def test_uses_direct_openai_gpt_4_1_mini_structured_output(self, openai_mock):
