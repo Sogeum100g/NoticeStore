@@ -64,6 +64,10 @@ from dataController.selector.detect_api_auto import (
     find_api,
     save_api,
 )
+from dataController.selector.candidate_analyzer import (
+    analyze_candidate_body,
+    find_best_embedded_document_view,
+)
 from dataController.scraper.persistence.notice_sync import (
     get_recent_info,
     process_notice_request,
@@ -138,6 +142,55 @@ def _semantic_record_count(api: Dict[str, Any]) -> int:
         return 0
 
 
+def _prepare_embedded_document_response(
+    response_text: str,
+    response_content_type: str,
+    api: Dict[str, Any],
+) -> tuple[str, str]:
+    """Promote a semantic document serialized inside a JSON envelope.
+
+    Native JSON record arrays keep their existing path. Promotion is only
+    attempted when the existing analyzer itself selects an embedded fallback,
+    so this cannot replace a response already handled by the legacy rules.
+    """
+    if "json" not in (response_content_type or "").casefold():
+        return response_text, response_content_type
+    try:
+        structured = json.loads(response_text)
+    except (TypeError, ValueError):
+        return response_text, response_content_type
+
+    analysis = analyze_candidate_body(
+        response_text,
+        body_shape=("json_array" if isinstance(structured, list) else "json_object"),
+        content_type=response_content_type,
+    )
+    if not str(analysis.get("analysis_kind") or "").startswith("embedded_"):
+        return response_text, response_content_type
+    view = find_best_embedded_document_view(structured)
+    if view is None:
+        return response_text, response_content_type
+
+    api["validation_analysis"] = view["analysis"]
+    api["_embedded_document_view"] = {
+        "kind": view["kind"],
+        "path": view["path"],
+        "fragment_count": view["fragment_count"],
+    }
+    promoted_content_type = (
+        "text/html; embedded-from=json"
+        if view["kind"] == "html"
+        else "application/json; embedded-from=json"
+    )
+    logger.info(
+        "📦 JSON 내부 문서를 추출 원문으로 승격 "
+        "(kind=%s, path=%s, fragments=%d, records=%d)",
+        view["kind"],
+        view["path"],
+        view["fragment_count"],
+        int(view["analysis"].get("semantic_record_count") or 0),
+    )
+    return str(view["content"]), promoted_content_type
 
 
 async def _extract_with_agent_pipeline(
@@ -306,8 +359,20 @@ async def _extract_with_agent_pipeline(
                 rule_based_candidate = template_rule
                 template_site_id = template["site_id"]
                 break
+    # An HTML fragment promoted out of a JSON envelope is HTML from this point
+    # onward.  Legacy deterministic metadata can still say ``json`` because it
+    # was produced before promotion; trusting that stale type makes the
+    # structure sampler call json.loads() on HTML and fail with
+    # ``Expecting value``.
+    promoted_source_type = (
+        "html"
+        if "text/html" in content_type
+        and "embedded-from=json" in content_type
+        else None
+    )
     detected_source_type = (
-        (deterministic.extractor_config or {}).get("source_type")
+        promoted_source_type
+        or (deterministic.extractor_config or {}).get("source_type")
         or (
             "json"
             if isinstance(raw_data, (dict, list)) or "json" in content_type
@@ -777,6 +842,12 @@ async def run_full_scrape(
         if fallback_result is not None:
             return fallback_result
         return finish_site_access_blocked(access_block_reason)
+
+    response_text, response_content_type = _prepare_embedded_document_response(
+        response_text,
+        response_content_type,
+        api,
+    )
 
     if "application/json" in response_content_type:
         logger.info("순수 JSON 응답 감지. 직접 데이터 처리를 진행합니다.")

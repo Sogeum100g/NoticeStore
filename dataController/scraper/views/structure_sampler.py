@@ -23,6 +23,7 @@ _HTML_CONTAINER_NAMES = {"tr", "li", "a", "article", "section", "div", "dl"}
 _HTML_CONTEXT_DROP_NAMES = {"nav", "header", "footer", "aside"}
 SOURCE_VIEW_STRATEGIES = {
     "default_structure_sampler",
+    "record_region_preserving",
     "navigation_preserving",
     "table_region_preserving",
 }
@@ -91,7 +92,33 @@ def _structural_signature(tag: Tag) -> Tuple[str, Tuple[str, ...], str]:
 
 
 def _region_role(parent: Tag, records: Sequence[Tag]) -> str:
-    context_values = []
+    # Region intent should be inferred primarily from the repeated container,
+    # not a distant page ancestor.  A page named "News & Events" previously
+    # caused its real news list to be classified as an event/promotional
+    # region while month archives won the sampler score.
+    local_context_values = [
+        str(parent.get("id") or ""),
+        *_class_tokens(parent),
+    ]
+    local_context_values.extend(
+        value
+        for record in records[:10]
+        for value in (
+            str(record.get("id") or ""),
+            *_class_tokens(record),
+            str(record.get("role") or ""),
+        )
+    )
+    local_context = " ".join(local_context_values).casefold()
+
+    if re.search(
+        r"\b(filter|facet|sort|archive|calendar|collapsing|"
+        r"list-links-small|tab|option|필터|정렬|아카이브)\b",
+        local_context,
+    ):
+        return "navigation"
+
+    context_values = list(local_context_values)
     current: Tag | None = parent
     for _ in range(4):
         if not isinstance(current, Tag):
@@ -105,9 +132,15 @@ def _region_role(parent: Tag, records: Sequence[Tag]) -> str:
     context = " ".join(context_values).casefold()
     if re.search(r"\b(nav|menu|gnb|lnb|footer|sidebar)\b", context):
         return "navigation"
-    if re.search(r"\b(event|banner|promotion|promo|이벤트)\b", context):
+    if re.search(
+        r"\b(event|banner|promotion|promo|이벤트)\b",
+        local_context,
+    ):
         return "event"
-    if re.search(r"\b(pin|pinned|fixed|important|top-notice)\b", context):
+    if re.search(
+        r"\b(pin|pinned|fixed|important|top-notice)\b",
+        local_context,
+    ):
         return "pinned"
     return "general"
 
@@ -476,6 +509,12 @@ def sample_html_structure(
             soup,
             allow_table_rows=allow_table_rows,
         )
+        if strategy == "record_region_preserving":
+            # A large secondary region can consume the bounded prompt after a
+            # useful notice group was already found. Retry with only the
+            # highest-scoring repeated region so truncation does not discard a
+            # representative, executable record shape.
+            groups = groups[:1]
         for group_index, (_, parent, records) in enumerate(groups):
             group_id = f"html-group-{group_index}"
             (
