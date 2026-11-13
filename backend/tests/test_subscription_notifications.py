@@ -247,7 +247,7 @@ class NotificationMigrationTests(unittest.TestCase):
         migration = (
             Path(__file__).resolve().parents[1]
             / "migrations"
-            / "20260903_add_subscription_notifications.sql"
+            / "0012_add_subscription_notifications.sql"
         ).read_text(encoding="utf-8")
         self.assertIn("notification_enabled BOOLEAN NOT NULL DEFAULT FALSE", migration)
         self.assertIn("subscription_notification_events", migration)
