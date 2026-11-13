@@ -4,7 +4,7 @@ import os
 import socket
 from dataclasses import dataclass
 from typing import Callable, Dict, Iterable, Mapping, Optional, Sequence
-from urllib.parse import urljoin, urlsplit, urlunsplit
+from urllib.parse import quote, urljoin, urlsplit, urlunsplit
 
 import requests
 
@@ -215,8 +215,8 @@ def validate_public_url(
         (
             scheme,
             parsed.netloc,
-            parsed.path or "/",
-            parsed.query,
+            quote(parsed.path or "/", safe="/%:@-._~!$&'()*+,;="),
+            quote(parsed.query, safe="=&?/:@-._~!$'()*+,;%"),
             "",
         )
     )
