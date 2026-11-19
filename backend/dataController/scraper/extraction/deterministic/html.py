@@ -34,6 +34,24 @@ from dataController.scraper.navigation.url_normalizer import (
     canonicalize_notice_detail_url,
 )
 
+
+def _safe_detail_url(base_url: str, candidate: Any) -> Optional[str]:
+    """Resolve a plain href against the list URL; only http(s) with a host."""
+    text = normalize_text(candidate)
+    if not text:
+        return None
+    absolute = urljoin(base_url, text)
+    parsed = urlsplit(absolute)
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.password is not None
+    ):
+        return None
+    return absolute
+
+
 def onclick_navigation_values(element: Tag) -> List[str]:
     onclick = normalize_text(element.get("onclick"))
     match = ONCLICK_CALL_RE.match(onclick)
@@ -212,6 +230,35 @@ def _is_navigation_anchor(anchor: Tag) -> bool:
     return has_navigation_metadata(anchor)
 
 
+_ATTACHMENT_CLASS_RE = re.compile(
+    r"(?:^|[-_])(?:file|files|attach|attachment|download|down)(?:[-_]|$)"
+)
+_ATTACHMENT_HREF_RE = re.compile(
+    r"filedown|file_down|file-down|filedownload|process\.file|atchfileid"
+    r"|download\.(?:do|php|jsp|asp|aspx)(?:$|[?#])"
+    r"|\.(?:hwpx?|pdf|docx?|xlsx?|pptx?|zip|txt)(?:$|[?#])",
+    re.IGNORECASE,
+)
+_ATTACHMENT_TEXT_RE = re.compile(
+    r"^첨부|\.(?:hwpx?|pdf|docx?|xlsx?|pptx?|zip)$",
+    re.IGNORECASE,
+)
+
+
+def _is_attachment_anchor(anchor: Tag) -> bool:
+    """A file download link inside a list row, not the notice's own link."""
+    if anchor.has_attr("download"):
+        return True
+    classes = [str(value).casefold() for value in anchor.get("class") or []]
+    if any(_ATTACHMENT_CLASS_RE.search(value) for value in classes):
+        return True
+    if _ATTACHMENT_HREF_RE.search(normalize_text(anchor.get("href"))):
+        return True
+    return bool(
+        _ATTACHMENT_TEXT_RE.search(normalize_text(anchor.get_text(" ", strip=True)))
+    )
+
+
 def _meaningful_anchor(container: Tag) -> Optional[Tag]:
     if (
         container.name in {"a", "button"}
@@ -245,6 +292,7 @@ def _meaningful_anchor(container: Tag) -> Optional[Tag]:
         if (
             candidate
             and _is_navigation_anchor(candidate)
+            and not _is_attachment_anchor(candidate)
             and normalize_text(candidate.get_text(" ", strip=True))
         ):
             return candidate
@@ -255,6 +303,12 @@ def _meaningful_anchor(container: Tag) -> Optional[Tag]:
         if _is_navigation_anchor(anchor)
         and len(normalize_text(anchor.get_text(" ", strip=True))) >= 4
     ]
+    # A row's attachment link often repeats the title inside hidden text
+    # ("첨부파일 다운로드(<title>)"), so it is longer than the real title link.
+    # Only fall back to it when the row has nothing else.
+    anchors = [
+        anchor for anchor in anchors if not _is_attachment_anchor(anchor)
+    ] or anchors
     return max(
         anchors,
         key=lambda item: len(normalize_text(item.get_text(" ", strip=True))),

@@ -417,6 +417,47 @@ def _build_dedupe_key(method: str, url: str, query_params: Dict[str, Any], body_
     )
 
 
+_URL_TOKEN_RE = re.compile(r"[a-z0-9]+")
+
+
+def _is_same_site(hostname: str, target_hostname: str) -> bool:
+    site = target_hostname.removeprefix("www.")
+    return bool(site) and (hostname == site or hostname.endswith("." + site))
+
+
+def _is_trash_request(
+    url: str,
+    *,
+    resource_type: str,
+    target_hostname: str,
+    keywords: List[str],
+) -> bool:
+    """Drop ad/telemetry noise without dropping the target site itself.
+
+    Third-party URLs keep the original substring match. The target site's own
+    hostname is never matched (``gocamping`` contains ``ping``,
+    ``nationalopera`` contains ``opera``), its page document is always kept,
+    and its paths match keywords only as whole tokens (``/collect`` matches,
+    ``/collections`` does not).
+    """
+    parsed = urlparse(url)
+    hostname = (parsed.hostname or "").casefold()
+    if not _is_same_site(hostname, target_hostname):
+        return any(keyword in url for keyword in keywords)
+    if resource_type == "document":
+        return False
+    path_and_query = f"{parsed.path}?{parsed.query}".casefold()
+    tokens = set(_URL_TOKEN_RE.findall(path_and_query))
+    for keyword in keywords:
+        lowered = keyword.casefold()
+        if _URL_TOKEN_RE.fullmatch(lowered):
+            if lowered in tokens:
+                return True
+        elif lowered in path_and_query:
+            return True
+    return False
+
+
 def _looks_textual(content_type: str, resource_type: str, url: str) -> bool:
     if resource_type not in {"document", "fetch", "xhr", "script"}:
         return False
@@ -661,7 +702,12 @@ async def collect_candidates(
             req_path = parsed_req_url.path.lower()
             if req_path.endswith(TRASH_EXTENSIONS):
                 return
-            if any(trash in request.url for trash in global_trash_keywords):
+            if _is_trash_request(
+                request.url,
+                resource_type=resource_type,
+                target_hostname=target_hostname,
+                keywords=global_trash_keywords,
+            ):
                 return
 
             access_block_reason = site_access_block_reason(
@@ -714,6 +760,17 @@ async def collect_candidates(
             if not _looks_textual(content_type, resource_type, request.url):
                 return
             if response.status < 200 or response.status >= 400:
+                if resource_type == "document" and _is_same_site(
+                    request_hostname,
+                    target_hostname,
+                ):
+                    # Without this the run ends as "no candidates" with no
+                    # trace of why the page itself was unusable.
+                    logger.warning(
+                        "⚠️ 대상 페이지 문서가 HTTP %s로 응답해 후보에서 제외합니다: %s",
+                        response.status,
+                        request.url,
+                    )
                 return
 
             query_params_raw = parse_qs(parsed_req_url.query, keep_blank_values=True)

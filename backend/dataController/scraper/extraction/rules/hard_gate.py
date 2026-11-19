@@ -33,6 +33,9 @@ class HardGatePolicy:
     max_invalid_detail_url_ratio: float = 0.2
     max_invalid_date_ratio: float = 0.5
     max_duplicate_ratio: float = 0.2
+    # Same bound as EvaluatedNoticeEvidenceV2.title. A longer "title" is a
+    # whole row or body text, never a notice title.
+    max_title_chars: int = 1000
     min_baseline_field_count: int = 2
     min_baseline_field_coverage: float = 0.5
     max_field_coverage_drop: float = 0.2
@@ -170,6 +173,11 @@ def validate_rule_execution(
         > policy.max_missing_title_ratio
     ):
         reasons.append("MISSING_TITLES")
+    if any(
+        len(notice.get("title") or "") > policy.max_title_chars
+        for notice in execution.notices
+    ):
+        reasons.append("OVERLONG_TITLES")
     if (
         detail_rule_configured
         and extracted_count > 0
@@ -270,11 +278,13 @@ def build_result_evaluation_request(
         evidence = execution.evidence[index]
         samples.append(
             EvaluatedNoticeEvidenceV2(
-                title=notice.get("title") or "",
-                author=notice.get("author"),
+                # Evaluator evidence only; clip to the contract so one odd
+                # record cannot abort the whole activation.
+                title=_clip(notice.get("title") or "", 1000),
+                author=_clip(notice.get("author"), 500),
                 published_at=notice.get("published_at"),
                 detail_url=notice.get("detail_url"),
-                external_id=notice.get("external_id"),
+                external_id=_clip(notice.get("external_id"), 500),
                 source=_source_record_evidence(evidence),
             )
         )
@@ -292,6 +302,10 @@ def build_result_evaluation_request(
             for evidence in execution.rejected_evidence[:2]
         ],
     )
+
+
+def _clip(value: Optional[str], limit: int) -> Optional[str]:
+    return value[:limit] if isinstance(value, str) else value
 
 
 def _source_record_evidence(
