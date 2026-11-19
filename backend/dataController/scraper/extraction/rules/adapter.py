@@ -116,9 +116,7 @@ def _normalized(value: Any) -> str:
     return " ".join(str(value or "").split()).strip()
 
 
-def _selector_for_tag(tag: Tag, record: Tag) -> str:
-    if tag is record:
-        return ":scope"
+def _local_selectors(tag: Tag) -> list[str]:
     candidates = []
     tag_name = tag.name or "*"
     if tag.get("id"):
@@ -144,13 +142,94 @@ def _selector_for_tag(tag: Tag, record: Tag) -> str:
             candidates.append(f"{tag_name}{class_suffix}:nth-of-type({position})")
         candidates.append(f"{tag_name}:nth-of-type({position})")
     candidates.append(tag_name)
+    return candidates
+
+
+def _first_reaching(record: Tag, candidates: list[str], tag: Tag) -> Optional[str]:
     for candidate in candidates:
         try:
             if record.select_one(candidate) is tag:
                 return candidate
         except Exception:
             continue
-    return candidates[-2] if len(candidates) > 1 else tag_name
+    return None
+
+
+def _unverified_fallback(candidates: list[str]) -> str:
+    return candidates[-2] if len(candidates) > 1 else candidates[-1]
+
+
+def _local_selector(tag: Tag, record: Tag) -> str:
+    """Selector from the tag alone; may pick another element in ``record``."""
+    if tag is record:
+        return ":scope"
+    candidates = _local_selectors(tag)
+    return _first_reaching(record, candidates, tag) or _unverified_fallback(
+        candidates
+    )
+
+
+def _selector_for_tag(tag: Tag, record: Tag) -> str:
+    if tag is record:
+        return ":scope"
+    candidates = _local_selectors(tag)
+    found = _first_reaching(record, candidates, tag)
+    if found:
+        return found
+    # No local selector reaches this tag first (e.g. a card whose thumbnail
+    # <a> precedes the title <a> inside <h4 class="title">, or a date <span>
+    # after a view-count <span>). Qualify with the parent chain instead of
+    # returning a selector that picks a different element.
+    parent = tag.parent
+    if parent is not None and parent is not record:
+        parent_selector = _selector_for_tag(parent, record)
+        found = _first_reaching(
+            record,
+            [f"{parent_selector} > {candidate}" for candidate in candidates],
+            tag,
+        )
+        if found:
+            return found
+    return _unverified_fallback(candidates)
+
+
+def _agreement(records: list, selector: str, read, expected: set) -> int:
+    """Records whose ``selector`` value is one of the deterministic values."""
+    hits = 0
+    for record in records:
+        try:
+            tag = record.select_one(selector)
+        except Exception:
+            return 0
+        if tag is not None and read(tag) in expected:
+            hits += 1
+    return hits
+
+
+def _choose_selector(tag: Tag, record: Tag, records: list, read, expected: set) -> str:
+    # The parent-qualified selector is exact for the sample record but can be
+    # too positional for the others (gradle.org: 30/67 vs 67/67). Keep the
+    # local selector when it agrees with more deterministic values overall.
+    precise = _selector_for_tag(tag, record)
+    local = _local_selector(tag, record)
+    if precise == local or not expected:
+        return precise
+    sample = records[:50]
+    if _agreement(sample, local, read, expected) > _agreement(
+        sample, precise, read, expected
+    ):
+        return local
+    return precise
+
+
+def _text_value(tag: Tag) -> str:
+    return _normalized(tag.get_text(" ", strip=True))
+
+
+def _expected(notices: list, field: str) -> set:
+    values = {_normalized(notice.get(field)) for notice in notices}
+    values.discard("")
+    return values
 
 
 def _text_tag(record: Tag, expected: str) -> Optional[Tag]:
@@ -193,16 +272,31 @@ def _title_exclude_selectors(title_tag: Tag, expected: str) -> list[str]:
     ][:5]
 
 
-def _date_rule(record: Tag, expected: str) -> Optional[Dict[str, Any]]:
+def _date_rule(
+    record: Tag,
+    expected: str,
+    records: Optional[list] = None,
+    dates: Optional[set] = None,
+) -> Optional[Dict[str, Any]]:
     if not expected:
         return None
+    records = records or [record]
+    dates = dates or {expected}
     for tag in [record, *record.find_all(True)]:
         for attribute in ("datetime", "title", "data-date", "data-datetime"):
             value = tag.get(attribute)
             if value and normalize_date(value) == expected:
                 return {
                     "kind": "html",
-                    "selector": _selector_for_tag(tag, record),
+                    "selector": _choose_selector(
+                        tag,
+                        record,
+                        records,
+                        lambda item, name=attribute: normalize_date(
+                            item.get(name) or ""
+                        ),
+                        dates,
+                    ),
                     "source": "attribute",
                     "attribute": attribute,
                     "transforms": ["strip", "date"],
@@ -220,7 +314,13 @@ def _date_rule(record: Tag, expected: str) -> Optional[Dict[str, Any]]:
         tag = min(text_matches, key=lambda item: len(str(item)))
         return {
             "kind": "html",
-            "selector": _selector_for_tag(tag, record),
+            "selector": _choose_selector(
+                tag,
+                record,
+                records,
+                lambda item: normalize_date(item.get_text(" ", strip=True)),
+                dates,
+            ),
             "source": "text",
             "transforms": ["normalize_space", "date"],
         }
@@ -251,7 +351,13 @@ def _html_candidate(raw_data: Any, result: ExtractionResult) -> Optional[Extract
         if first_record is None or title_tag is None:
             return None
 
-        title_selector = _selector_for_tag(title_tag, first_record)
+        title_selector = _choose_selector(
+            title_tag,
+            first_record,
+            records,
+            _text_value,
+            _expected(result.notices, "title"),
+        )
         fields: Dict[str, Dict[str, Any]] = {
             "title": {
                 "kind": "html",
@@ -275,17 +381,22 @@ def _html_candidate(raw_data: Any, result: ExtractionResult) -> Optional[Extract
             if anchor is None:
                 anchor = title_tag.find_parent(["a", "button"])
             if anchor is not None:
+                anchor_selector = (
+                    title_selector
+                    if anchor is title_tag
+                    else _selector_for_tag(anchor, first_record)
+                )
                 if is_placeholder_navigation(anchor):
                     fields["detail_url"] = {
                         "kind": "html",
-                        "selector": _selector_for_tag(anchor, first_record),
+                        "selector": anchor_selector,
                         "source": "navigation",
                         "transforms": [],
                     }
                 elif anchor.get("href"):
                     fields["detail_url"] = {
                         "kind": "html",
-                        "selector": _selector_for_tag(anchor, first_record),
+                        "selector": anchor_selector,
                         "source": "attribute",
                         "attribute": "href",
                         "transforms": ["strip", "urljoin"],
@@ -296,14 +407,23 @@ def _html_candidate(raw_data: Any, result: ExtractionResult) -> Optional[Extract
         if author_tag is not None and author_tag is not title_tag:
             fields["author"] = {
                 "kind": "html",
-                "selector": _selector_for_tag(author_tag, first_record),
+                "selector": _choose_selector(
+                    author_tag,
+                    first_record,
+                    records,
+                    _text_value,
+                    _expected(result.notices, "author"),
+                ),
                 "source": "text",
                 "transforms": ["normalize_space"],
             }
 
+        dates = _expected(result.notices, "published_at")
         date_field = _date_rule(
             first_record,
             first_notice.get("published_at") or "",
+            records,
+            dates,
         )
         if date_field:
             fields["published_at"] = date_field
