@@ -760,6 +760,17 @@ async def collect_candidates(
             if not _looks_textual(content_type, resource_type, request.url):
                 return
             if response.status < 200 or response.status >= 400:
+                if resource_type == "document" and _is_same_site(
+                    request_hostname,
+                    target_hostname,
+                ):
+                    # Without this the run ends as "no candidates" with no
+                    # trace of why the page itself was unusable.
+                    logger.warning(
+                        "⚠️ 대상 페이지 문서가 HTTP %s로 응답해 후보에서 제외합니다: %s",
+                        response.status,
+                        request.url,
+                    )
                 return
 
             query_params_raw = parse_qs(parsed_req_url.query, keep_blank_values=True)
