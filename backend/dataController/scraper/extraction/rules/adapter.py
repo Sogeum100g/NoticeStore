@@ -18,6 +18,7 @@ from dataController.scraper.extraction.deterministic.html import (
 )
 from dataController.scraper.extraction.deterministic.models import ExtractionResult
 from dataController.scraper.extraction.rules.contracts import ExtractorRuleV1
+from dataController.scraper.extraction.rules.hard_gate import HardGatePolicy
 from dataController.scraper.navigation.html import is_placeholder_navigation
 
 
@@ -114,6 +115,16 @@ def _json_candidate(result: ExtractionResult) -> Optional[ExtractorRuleV1]:
 
 def _normalized(value: Any) -> str:
     return " ".join(str(value or "").split()).strip()
+
+
+def _hard_gate_expects_field(present: int, total: int) -> bool:
+    """Whether hard gate rejects a rule that omits a field the baseline has."""
+    policy = HardGatePolicy()
+    return (
+        present >= policy.min_baseline_field_count
+        and total > 0
+        and present / total >= policy.min_baseline_field_coverage
+    )
 
 
 def _local_selectors(tag: Tag) -> list[str]:
@@ -425,6 +436,36 @@ def _html_candidate(raw_data: Any, result: ExtractionResult) -> Optional[Extract
             records,
             dates,
         )
+        dated_count = sum(bool(notice.get("published_at")) for notice in result.notices)
+        if date_field is None and _hard_gate_expects_field(
+            dated_count, len(result.notices)
+        ):
+            # The newest post is often undated (a time-only or "new" row), so
+            # learn the date rule from the first dated notice instead of
+            # dropping the field and failing the coverage gate. When only a
+            # few rows are dated the gate does not require the field, and a
+            # rule learned from one of them would mark the rest invalid.
+            for notice in result.notices[1:20]:
+                if not notice.get("published_at"):
+                    continue
+                dated_record = next(
+                    (
+                        record
+                        for record in records[:50]
+                        if _text_tag(record, notice.get("title") or "") is not None
+                    ),
+                    None,
+                )
+                if dated_record is None:
+                    continue
+                date_field = _date_rule(
+                    dated_record,
+                    notice["published_at"],
+                    records,
+                    dates,
+                )
+                if date_field:
+                    break
         if date_field:
             fields["published_at"] = date_field
 
