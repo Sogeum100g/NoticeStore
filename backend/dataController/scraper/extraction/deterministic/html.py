@@ -34,6 +34,24 @@ from dataController.scraper.navigation.url_normalizer import (
     canonicalize_notice_detail_url,
 )
 
+
+def _safe_detail_url(base_url: str, candidate: Any) -> Optional[str]:
+    """Resolve a plain href against the list URL; only http(s) with a host."""
+    text = normalize_text(candidate)
+    if not text:
+        return None
+    absolute = urljoin(base_url, text)
+    parsed = urlsplit(absolute)
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.password is not None
+    ):
+        return None
+    return absolute
+
+
 def onclick_navigation_values(element: Tag) -> List[str]:
     onclick = normalize_text(element.get("onclick"))
     match = ONCLICK_CALL_RE.match(onclick)
