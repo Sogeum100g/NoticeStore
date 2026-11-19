@@ -12,6 +12,7 @@ from bs4 import BeautifulSoup, NavigableString, Tag
 from dataController.scraper.extraction.deterministic.common import (
     NUMERIC_PATH_SEGMENT_RE,
     normalize_date,
+    normalize_text,
 )
 from dataController.scraper.extraction.deterministic.html import (
     onclick_navigation_values,
@@ -114,7 +115,9 @@ def _json_candidate(result: ExtractionResult) -> Optional[ExtractorRuleV1]:
 
 
 def _normalized(value: Any) -> str:
-    return " ".join(str(value or "").split()).strip()
+    # Same normalization as the deterministic extractor (NFKC + whitespace),
+    # otherwise a title containing "…" never matches its extracted "...".
+    return normalize_text(value)
 
 
 def _hard_gate_expects_field(present: int, total: int) -> bool:
