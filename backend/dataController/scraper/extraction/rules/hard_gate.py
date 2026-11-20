@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import urlsplit
 
+from dataController.scraper.extraction.deterministic.common import normalize_text
 from dataController.scraper.extraction.rules.executor import (
     RuleExecutionEvidence,
     RuleExecutionResult,
@@ -36,6 +38,13 @@ class HardGatePolicy:
     # Same bound as EvaluatedNoticeEvidenceV2.title. A longer "title" is a
     # whole row or body text, never a notice title.
     max_title_chars: int = 1000
+    # A category column, a field label or a button repeated on every row.
+    # Real lists may repeat a title a few times (a re-posted notice), so only
+    # reject when fewer than half of the titles are distinct.
+    min_records_for_title_diversity: int = 4
+    min_distinct_title_ratio: float = 0.5
+    # Post numbers, cookie names or UI labels picked instead of titles.
+    max_non_title_text_ratio: float = 0.5
     min_baseline_field_count: int = 2
     min_baseline_field_coverage: float = 0.5
     max_field_coverage_drop: float = 0.2
@@ -93,6 +102,76 @@ def _duplicate_record_count(execution: RuleExecutionResult) -> int:
         else:
             seen.add(identity)
     return duplicate_count
+
+
+# "1234", "#12", "1,234". Dates such as "2026.11.19" are not post numbers.
+_NUMERIC_TITLE_RE = re.compile(r"^#?\d[\d,]*$")
+# One token that reads as a cookie or code identifier: "__cf_bm",
+# "cf_clearance", "LSKey-c$Consent". Version tags like "curl-8_5_0" and
+# Korean file-style titles ("모집_공고") do not match.
+_IDENTIFIER_TITLE_RE = re.compile(r"^(?=\S+$)(?:_|.*_[a-z]|.*\$)")
+_UI_LABEL_TITLES = frozenset(
+    {
+        "미리보기",
+        "더보기",
+        "바로가기",
+        "다운로드",
+        "첨부파일",
+        "상세보기",
+        "자세히보기",
+        "자세히 보기",
+        "보기",
+        "목록",
+        "more",
+        "read more",
+        "learn more",
+        "see more",
+        "view",
+        "edit",
+        "download",
+    }
+)
+
+
+def _is_ui_label_title(title: str) -> bool:
+    return title in _UI_LABEL_TITLES or title.endswith(":")
+
+
+def _title_quality_reasons(
+    notices: List[Dict[str, Optional[str]]],
+    policy: HardGatePolicy,
+) -> List[str]:
+    """Reject rules whose "title" is plainly not a notice title.
+
+    Count, duplicate and coverage checks all pass when the title selector
+    points at a category column ("일반공지" on every row), the post number, a
+    cookie table or a button, because every row still has a distinct detail
+    URL. These checks catch those cases before the semantic evaluator.
+    """
+    titles = [
+        normalize_text(notice.get("title")).casefold() for notice in notices
+    ]
+    titles = [title for title in titles if title]
+    if not titles:
+        return []
+    total = len(titles)
+    reasons: List[str] = []
+    if (
+        total >= policy.min_records_for_title_diversity
+        and _ratio(len(set(titles)), total) < policy.min_distinct_title_ratio
+    ):
+        reasons.append("REPEATED_TITLES")
+    for reason_code, matches in (
+        ("NUMERIC_TITLES", _NUMERIC_TITLE_RE.match),
+        ("IDENTIFIER_TITLES", _IDENTIFIER_TITLE_RE.match),
+        ("UI_LABEL_TITLES", _is_ui_label_title),
+    ):
+        if (
+            _ratio(sum(bool(matches(title)) for title in titles), total)
+            > policy.max_non_title_text_ratio
+        ):
+            reasons.append(reason_code)
+    return reasons
 
 
 def _field_coverage(
@@ -178,6 +257,7 @@ def validate_rule_execution(
         for notice in execution.notices
     ):
         reasons.append("OVERLONG_TITLES")
+    reasons.extend(_title_quality_reasons(execution.notices, policy))
     if (
         detail_rule_configured
         and extracted_count > 0
