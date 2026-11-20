@@ -1,0 +1,91 @@
+{"case_id": "BIZ-005", "url": "https://dcamp.kr/news/notice", "reason": "제목 인코딩 깨짐(mojibake)", "reviewed_at": "2026-11-20"}
+{"case_id": "SCH-001", "url": "https://www.gwe.go.kr/main/bbs/list.do?key=bTIzMDcyMTA1MzUxNTI=", "reason": "1건만 추출", "reviewed_at": "2026-11-20"}
+{"case_id": "SCH-006", "url": "https://www.ne.go.kr/user/bbs/BD_selectBbsList.do?q_bbsSn=1003", "reason": "1건만 추출", "reviewed_at": "2026-11-20"}
+{"case_id": "SCH-015", "url": "https://www.ksa.hs.kr/Home/Board/78", "reason": "1건만 추출", "reviewed_at": "2026-11-20"}
+{"case_id": "UNI-008", "url": "https://www.kangwon.ac.kr/ko/bbs/504/list.do", "reason": "1건만 추출", "reviewed_at": "2026-11-20"}
+{"case_id": "UNI-045", "url": "https://www.suwon.ac.kr/index.html?menuno=674", "reason": "1건만 추출", "reviewed_at": "2026-11-20"}
+{"case_id": "UNI-061", "url": "https://www.eulji.ac.kr/?menuno=3160", "reason": "1건만 추출", "reviewed_at": "2026-11-20"}
+{"case_id": "SCH-020", "url": "https://sunrint.sen.hs.kr/", "reason": "공지가 아닌 테마 목록", "reviewed_at": "2026-11-20"}
+{"case_id": "UNI-023", "url": "https://www.daelim.ac.kr/cms/FrCon/index.do?MENU_ID=20", "reason": "규정 개정 이력 목록", "reviewed_at": "2026-11-20"}
+{"case_id": "UNI-038", "url": "https://www.smu.ac.kr/kor/life/notice.do", "reason": "학사일정 항목 목록", "reviewed_at": "2026-11-20"}
+{"case_id": "UNI-072", "url": "https://www.cha.ac.kr/?page_id=2587", "reason": "2016~2018년 보관 목록(추출 비율 0.08)", "reviewed_at": "2026-11-20"}
+{"case_id": "SCH-009", "url": "https://sll.seoul.go.kr/lms/front/boardItem/doListView.do?board_no=14&mnid=202601418221", "reason": "서울시 공통 소식 위젯을 추출(사이트 자체 공지 아님)", "reviewed_at": "2026-11-20"}
+{"case_id": "WEL-005", "url": "https://wis.seoul.go.kr/was/fmc/FamilyCareInfo.do?tabNo=8", "reason": "서울시 공통 소식 위젯을 추출(사이트 자체 공지 아님)", "reviewed_at": "2026-11-20"}
+{"case_id": "DEPT-012", "url": "https://see.knu.ac.kr/content/board/notice.html", "reason": "제목 인코딩 깨짐(mojibake)", "reviewed_at": "2026-11-20"}
+{"case_id": "GOV-007", "url": "https://www.nhi.go.kr/sharing/newsInfo/List.htm", "reason": "1건만 추출", "reviewed_at": "2026-11-20"}
+{"case_id": "GOV-033", "url": "https://www.mogef.go.kr/nw/rpd/nw_rpd_s001.do?mid=news405", "reason": "1건만 추출", "reviewed_at": "2026-11-20"}
+{"case_id": "GOV-039", "url": "https://www.pps.go.kr/kor/bbs/list.do;jsessionid=qgXx1FWTVu-dvkbrDPALgD5piShDSGR2cTaWJhACBNhNjLqgTj2D!613564000?key=00641", "reason": "1건만 추출", "reviewed_at": "2026-11-20"}
+{"case_id": "PUB-021", "url": "https://www.ksure.or.kr/rh-kr/bbs/i-412/list.do", "reason": "1건만 추출", "reviewed_at": "2026-11-20"}
+{"case_id": "PUB-032", "url": "https://www.consumer.go.kr/user/bbs/consumer/1/800/bbsDataList.do", "reason": "1건만 추출", "reviewed_at": "2026-11-20"}
+{"case_id": "PUB-038", "url": "https://www.kisa.or.kr/402", "reason": "1건만 추출", "reviewed_at": "2026-11-20"}
+{"case_id": "PUB-052", "url": "https://www.kobc.or.kr:443/ebz/kor/contents.do?mId=0201000000", "reason": "1건만 추출", "reviewed_at": "2026-11-20"}
+{"case_id": "PUB-049", "url": "https://www.lh.or.kr/menu.es?mid=a10601010000", "reason": "3건, 추출 비율 0.02(팝업이나 배너 영역)", "reviewed_at": "2026-11-20"}
+{"case_id": "PUB-028", "url": "https://www.kiat.or.kr/front/board/boardContentsListPage.do?board_id=5", "reason": "3건, 메인 화면 혼합 위젯", "reviewed_at": "2026-11-20"}
+{"case_id": "LOCAL-005", "url": "https://www.gjcity.go.kr/portal/contents.do?mId=0202010000", "reason": "1건만 추출", "reviewed_at": "2026-11-20"}
+{"case_id": "LOCAL-006", "url": "https://www.gg.go.kr/bbs/board.do?bsIdx=763&menuId=1642", "reason": "1건만 추출", "reviewed_at": "2026-11-20"}
+{"case_id": "LOCAL-013", "url": "https://www.gccity.go.kr:443/portal/saeol/gosi/list.do?mId=0301040000", "reason": "1건만 추출", "reviewed_at": "2026-11-20"}
+{"case_id": "LOCAL-023", "url": "https://www.gc.go.kr/portal/contents.do?mId=1202180000", "reason": "1건만 추출", "reviewed_at": "2026-11-20"}
+{"case_id": "LOCAL-036", "url": "https://www.saha.go.kr/portal/contents.do?mId=0301010000", "reason": "1건만 추출", "reviewed_at": "2026-11-20"}
+{"case_id": "LOCAL-055", "url": "https://www.anseong.go.kr/portal/contents.do?mId=0501010000", "reason": "1건만 추출", "reviewed_at": "2026-11-20"}
+{"case_id": "LOCAL-056", "url": "https://www.yangsan.go.kr/portal/contents.do?mid=0605040601", "reason": "1건만 추출", "reviewed_at": "2026-11-20"}
+{"case_id": "LOCAL-063", "url": "https://www.icheon.go.kr/portal/contents.do?mid=0401010000", "reason": "1건만 추출", "reviewed_at": "2026-11-20"}
+{"case_id": "ORG-010", "url": "https://www.kpta.co.kr/center/notice/center/list", "reason": "1건만 추출", "reviewed_at": "2026-11-20"}
+{"case_id": "ORG-050", "url": "https://www.kait.or.kr/user/MainBoardList.do?cateSeq=13&bId=101", "reason": "1건만 추출", "reviewed_at": "2026-11-20"}
+{"case_id": "LOCAL-047", "url": "https://www.sb.go.kr/www/selectBbsNttList.do?bbsNo=93&key=6663", "reason": "공지가 아닌 테마 목록", "reviewed_at": "2026-11-20"}
+{"case_id": "LOCAL-072", "url": "https://www.dongjak.go.kr/", "reason": "공지가 아닌 테마 목록", "reviewed_at": "2026-11-20"}
+{"case_id": "ORG-011", "url": "https://www.koreanbar.or.kr/pages/news/list.asp?types=1", "reason": "제목 인코딩 깨짐(mojibake)", "reviewed_at": "2026-11-20"}
+{"case_id": "ORG-013", "url": "http://www.korcham.net/nCham/Service/Kcci/appl/KcciNoticeList.asp", "reason": "제목 인코딩 깨짐(mojibake)", "reviewed_at": "2026-11-20"}
+{"case_id": "LOCAL-043", "url": "https://www.geumcheon.go.kr/portal/selectBbsNttList.do?bbsNo=500&key=350", "reason": "2021년 보관 목록(추출 비율 0.03)", "reviewed_at": "2026-11-20"}
+{"case_id": "LOCAL-062", "url": "https://www.wonju.go.kr/www/selectBbsNttList.do?bbsNo=1271&key=6506&", "reason": "홍보 위젯(추출 비율 0.01)", "reviewed_at": "2026-11-20"}
+{"case_id": "LOCAL-057", "url": "https://www.yangju.go.kr/www/selectBbsNttList.do?bbsNo=85&key=738", "reason": "연도가 섞인 관련 글 목록(추출 비율 0.03)", "reviewed_at": "2026-11-20"}
+{"case_id": "ORG-044", "url": "https://www.cuk.or.kr/introduce/06.asp", "reason": "제목에 지역, 날짜, 조회수가 섞임", "reviewed_at": "2026-11-20"}
+{"case_id": "ORG-053", "url": "https://www.kosa.or.kr/news/member_list_2011.jsp", "reason": "제목에 날짜와 작성자가 섞임", "reviewed_at": "2026-11-20"}
+{"case_id": "CULT-015", "url": "https://www.much.go.kr/MUCH/contents/M07090100000.do", "reason": "1건만 추출", "reviewed_at": "2026-11-20"}
+{"case_id": "CULT-040", "url": "https://www.megabox.co.kr/support/notice", "reason": "1건만 추출", "reviewed_at": "2026-11-20"}
+{"case_id": "NEWS-029", "url": "https://www.yna.co.kr/news", "reason": "1건만 추출", "reviewed_at": "2026-11-20"}
+{"case_id": "NEWS-034", "url": "https://www.kakaocorp.com/page/news", "reason": "1건만 추출", "reviewed_at": "2026-11-20"}
+{"case_id": "CULT-024", "url": "https://www.sfac.or.kr/opensquare/notice/notice_list.do", "reason": "서울시 공통 소식 위젯을 추출(사이트 자체 공지 아님)", "reviewed_at": "2026-11-20"}
+{"case_id": "CULT-026", "url": "https://www.seoulphil.or.kr/perf/list", "reason": "서울시 공통 소식 위젯을 추출(사이트 자체 공지 아님)", "reviewed_at": "2026-11-20"}
+{"case_id": "GAME-022", "url": "https://lostark.game.onstove.com/News/Event/Now", "reason": "이벤트 배너 이름", "reviewed_at": "2026-11-20"}
+{"case_id": "GAME-029", "url": "https://mabinogi.nexon.com/page/news/event_list.asp", "reason": "서비스 메뉴 이름", "reviewed_at": "2026-11-20"}
+{"case_id": "GAME-042", "url": "https://overwatch.blizzard.com/ko-kr/news/", "reason": "사이트 메뉴 문구", "reviewed_at": "2026-11-20"}
+{"case_id": "GAME-043", "url": "https://worldofwarcraft.blizzard.com/ko-kr/news", "reason": "페이지 구성요소 이름", "reviewed_at": "2026-11-20"}
+{"case_id": "GAME-060", "url": "https://www.hoyolab.com/home", "reason": "태그 이름", "reviewed_at": "2026-11-20"}
+{"case_id": "GAME-069", "url": "https://aion.plaync.com/board/notice/list", "reason": "상점 상품 이름이 섞임", "reviewed_at": "2026-11-20"}
+{"case_id": "NEWS-031", "url": "https://www.edaily.co.kr/", "reason": "메뉴 문구, 인코딩 깨짐", "reviewed_at": "2026-11-20"}
+{"case_id": "NEWS-035", "url": "https://www.koreatimes.co.kr/latest", "reason": "기사 분류 이름", "reviewed_at": "2026-11-20"}
+{"case_id": "TECH-003", "url": "https://aws.amazon.com/blogs/?nc1=f_cc", "reason": "태그 이름", "reviewed_at": "2026-11-20"}
+{"case_id": "TECH-010", "url": "https://github.com/oven-sh/bun/releases", "reason": "릴리스 첨부파일 이름", "reviewed_at": "2026-11-20"}
+{"case_id": "TECH-018", "url": "https://github.com/denoland/deno/releases", "reason": "릴리스 첨부파일 이름", "reviewed_at": "2026-11-20"}
+{"case_id": "TECH-022", "url": "https://www.elastic.co/blog", "reason": "화면 템플릿 문구", "reviewed_at": "2026-11-20"}
+{"case_id": "TECH-036", "url": "https://grafana.com/blog/", "reason": "분류 이름", "reviewed_at": "2026-11-20"}
+{"case_id": "TECH-047", "url": "https://lwn.net/Articles/1105463/", "reason": "제목이 보안권고 번호뿐", "reviewed_at": "2026-11-20"}
+{"case_id": "TECH-048", "url": "https://www.lycorp.co.jp/en/news/", "reason": "인코딩 깨짐, 제목에 날짜와 분류가 섞임", "reviewed_at": "2026-11-20"}
+{"case_id": "TECH-034", "url": "https://developers.googleblog.com", "reason": "추천 글 일부만 추출(3건, 비율 0.08)", "reviewed_at": "2026-11-20"}
+{"case_id": "TECH-051", "url": "https://engineering.fb.com/", "reason": "추천 글 일부만 추출(3건, 비율 0.25)", "reviewed_at": "2026-11-20"}
+{"case_id": "TECH-064", "url": "https://blog.python.org/blog", "reason": "사이드 위젯 일부만 추출(3건, 비율 0.15)", "reviewed_at": "2026-11-20"}
+{"case_id": "TECH-004", "url": "https://www.anthropic.com/news", "reason": "추천 글 일부만 추출(5건, 비율 0.21)", "reviewed_at": "2026-11-20"}
+{"case_id": "INTL-001", "url": "https://www.aljazeera.com/news/", "reason": "1건만 추출", "reviewed_at": "2026-11-20"}
+{"case_id": "INTL-018", "url": "https://www.imperial.ac.uk/news/", "reason": "1건만 추출", "reviewed_at": "2026-11-20"}
+{"case_id": "INTL-032", "url": "https://www.theguardian.com/", "reason": "1건만 추출", "reviewed_at": "2026-11-20"}
+{"case_id": "INTL-040", "url": "https://www.state.gov/press-releases/", "reason": "1건만 추출", "reviewed_at": "2026-11-20"}
+{"case_id": "JOB-011", "url": "https://www.gojobs.go.kr/bbdList.do?searchJobsecode=070&searchBbssecode=20&menuNo=607&mngrMenuYn=N&selMenuNo=600&upperMenuNo=", "reason": "1건만 추출", "reviewed_at": "2026-11-20"}
+{"case_id": "RES-002", "url": "https://www.stepi.re.kr/site/stepiko/ex/bbs/List.do?cbIdx=1202", "reason": "1건만 추출", "reviewed_at": "2026-11-20"}
+{"case_id": "FIN-003", "url": "https://www.lge.co.kr/support/notice", "reason": "제목에 화면낭독용 문구가 섞임", "reviewed_at": "2026-11-20"}
+{"case_id": "FIN-005", "url": "https://about.netflix.com/ko/newsroom", "reason": "의미 없는 문자열", "reviewed_at": "2026-11-20"}
+{"case_id": "INTL-004", "url": "https://www.bbc.com/news", "reason": "언어별 서비스 목록", "reviewed_at": "2026-11-20"}
+{"case_id": "INTL-006", "url": "https://www.cmu.edu/news/", "reason": "추천 글 일부만 추출(3건, 비율 0.02)", "reviewed_at": "2026-11-20"}
+{"case_id": "INTL-027", "url": "https://www.npr.org/sections/news/", "reason": "기사 분류 이름", "reviewed_at": "2026-11-20"}
+{"case_id": "INTL-036", "url": "https://newsroom.ucla.edu/", "reason": "쿠키 분류 이름", "reviewed_at": "2026-11-20"}
+{"case_id": "INTL-041", "url": "https://www.usgs.gov/news", "reason": "섹션 이름", "reviewed_at": "2026-11-20"}
+{"case_id": "INTL-042", "url": "https://www.who.int/news", "reason": "같은 제목 접두어 반복(4건)", "reviewed_at": "2026-11-20"}
+{"case_id": "INTL-044", "url": "https://diff.wikimedia.org/", "reason": "추천 글 일부만 추출(2건)", "reviewed_at": "2026-11-20"}
+{"case_id": "INTL-046", "url": "https://news.yale.edu/", "reason": "캠페인 페이지 목록", "reviewed_at": "2026-11-20"}
+{"case_id": "INTL-048", "url": "https://arxiv.org/list/cs.CL/recent", "reason": "제목이 날짜뿐", "reviewed_at": "2026-11-20"}
+{"case_id": "INTL-064", "url": "https://www.kantei.go.jp/", "reason": "제목 인코딩 깨짐(mojibake)", "reviewed_at": "2026-11-20"}
+{"case_id": "JOB-002", "url": "https://recruit.cj.net/recruit/ko/recruit/recruit/list.fo", "reason": "10건 중 2건만 추출, 제목에 <BR> 포함", "reviewed_at": "2026-11-20"}
+{"case_id": "JOB-038", "url": "https://careers.lg.com/", "reason": "채용공고가 아닌 직원 인터뷰", "reviewed_at": "2026-11-20"}
+{"case_id": "RES-023", "url": "https://www.koreanpsychology.or.kr/news/notice.html", "reason": "제목 인코딩 깨짐(mojibake)", "reviewed_at": "2026-11-20"}
+{"case_id": "RES-018", "url": "https://www.kast.or.kr/kr/notice/notice.php", "reason": "개인정보처리방침 링크가 섞임(추출 비율 6.0)", "reviewed_at": "2026-11-20"}
+{"case_id": "RES-032", "url": "https://www.kiep.go.kr/", "reason": "일부만 추출(3건, 비율 0.03)", "reviewed_at": "2026-11-20"}
+{"case_id": "SPORT-023", "url": "https://www.bluewings.kr/", "reason": "경기 일정 등 혼합 위젯(4건)", "reviewed_at": "2026-11-20"}
