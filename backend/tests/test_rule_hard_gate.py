@@ -480,5 +480,119 @@ class RuleHardGateTests(unittest.TestCase):
         self.assertIn("DUPLICATE_RECORDS", gate.reason_codes)
 
 
+TITLE_QUALITY_CODES = {
+    "REPEATED_TITLES",
+    "NUMERIC_TITLES",
+    "IDENTIFIER_TITLES",
+    "UI_LABEL_TITLES",
+}
+
+
+def titled_execution(titles) -> RuleExecutionResult:
+    return RuleExecutionResult(
+        status="success",
+        source_record_count=len(titles),
+        notices=[
+            {
+                "title": title,
+                "author": None,
+                "published_at": "2026-08-25",
+                "detail_url": f"https://example.com/notice/{index}",
+                "external_id": str(index),
+            }
+            for index, title in enumerate(titles)
+        ],
+        evidence=[evidence(index) for index in range(len(titles))],
+        rejected_evidence=[],
+        rejected_record_count=0,
+    )
+
+
+class TitleQualityGateTests(unittest.TestCase):
+    """Titles from real sites that passed every count and coverage check."""
+
+    def assert_rejected_with(self, titles, reason_code):
+        gate = validate_rule_execution(titled_execution(titles), rule=html_rule())
+        self.assertFalse(gate.passed)
+        self.assertIn(reason_code, gate.reason_codes)
+
+    def assert_passes(self, titles):
+        gate = validate_rule_execution(titled_execution(titles), rule=html_rule())
+        self.assertTrue(gate.passed, gate.reason_codes)
+
+    def test_category_column_on_every_row_is_rejected(self):
+        self.assert_rejected_with(["일반공지"] * 11, "REPEATED_TITLES")
+
+    def test_cms_block_names_are_rejected(self):
+        titles = ["이미지", "텍스트", "텍스트", "2단 텍스트", "여백", "2단 텍스트"] * 2
+        self.assert_rejected_with(titles, "REPEATED_TITLES")
+
+    def test_reposted_notices_still_pass(self):
+        # A real list where one notice was posted three times (6/10 distinct).
+        self.assert_passes(
+            [
+                "개인정보처리방침 개정",
+                "갤러리 전시 신청",
+                "개인정보처리방침 개정",
+                "정보보호 인증",
+                "개인정보처리방침 개정",
+                "직원모집 공고",
+                "직원모집 공고",
+                "학술대회 안내",
+                "후보 공모 안내",
+                "홈페이지 점검 안내",
+            ]
+        )
+
+    def test_few_records_skip_the_diversity_check(self):
+        self.assert_passes(["정기 점검 안내", "정기 점검 안내", "업데이트 안내"])
+
+    def test_post_numbers_are_rejected(self):
+        self.assert_rejected_with(
+            [str(number) for number in range(33, 23, -1)],
+            "NUMERIC_TITLES",
+        )
+        self.assert_rejected_with(["1,852,887", "1,852,886", "#3"], "NUMERIC_TITLES")
+
+    def test_date_titles_are_not_post_numbers(self):
+        self.assert_passes(["2026.11.19", "2026.11.18", "2026.11.17"])
+
+    def test_cookie_table_is_rejected(self):
+        self.assert_rejected_with(
+            [
+                "__cf_bm",
+                "cf_v",
+                "LSKey-c$CookieConsentPolicy",
+                "TEST_AMCV_COOKIE_WRITE",
+                "g_state",
+                "OptanonConsent",
+                "PHPSESSID",
+            ],
+            "IDENTIFIER_TITLES",
+        )
+
+    def test_version_tags_and_underscored_korean_titles_pass(self):
+        self.assert_passes(["curl-8_5_0", "curl-8_4_0", "v2.3.1", "gradle-8.5"])
+        self.assert_passes(["2026년도_딥테크_창업기업_모집공고", "창업지원 안내"])
+
+    def test_buttons_and_field_labels_are_rejected(self):
+        self.assert_rejected_with(["미리보기", "미리보기"], "UI_LABEL_TITLES")
+        self.assert_rejected_with(["등록일:"] * 3, "UI_LABEL_TITLES")
+        self.assert_rejected_with(["Edit", "edit", "Gaza Strip"], "UI_LABEL_TITLES")
+
+    def test_a_single_odd_title_does_not_reject_the_list(self):
+        self.assert_passes(
+            ["1", "점검 안내", "업데이트 안내", "이벤트 당첨자 발표"]
+        )
+        self.assert_passes(["download", "릴리스 노트 3.2", "릴리스 노트 3.1"])
+
+    def test_normal_titles_raise_no_title_quality_code(self):
+        gate = validate_rule_execution(
+            titled_execution([f"공지 {index}" for index in range(10)]),
+            rule=html_rule(),
+        )
+        self.assertFalse(TITLE_QUALITY_CODES & set(gate.reason_codes))
+
+
 if __name__ == "__main__":
     unittest.main()

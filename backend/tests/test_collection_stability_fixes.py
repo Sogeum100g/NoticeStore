@@ -54,7 +54,7 @@ class HtmlDetailUrlFallbackTests(unittest.TestCase):
 class OverlongTitleTests(unittest.TestCase):
     def _execution(self, title):
         notices = [
-            {"title": title, "author": None, "published_at": "2026-11-19",
+            {"title": f"{title} {i}", "author": None, "published_at": "2026-11-19",
              "detail_url": f"https://x.go.kr/view?id={i}", "external_id": None}
             for i in range(4)
         ]
