@@ -124,7 +124,11 @@ prompts:
     - retry_feedback이 있으면 이전 결정론적 규칙이 안전 게이트에서 거부된
       이유입니다. FIELD_COVERAGE_REGRESSION_* 필드는 구조 보존 입력에 실제
       근거가 있을 때 반드시 복구하고, COVERAGE_MISMATCH이면 더 정확한 반복
-      레코드 경계를 선택하십시오. 근거가 없는 값을 만들어내지는 마십시오.
+      레코드 경계를 선택하십시오. REPEATED_TITLES, NUMERIC_TITLES,
+      IDENTIFIER_TITLES, UI_LABEL_TITLES이면 이전 title selector가 분류명,
+      글 번호, 쿠키 이름, 버튼 문구처럼 제목이 아닌 값을 가리킨 것이므로
+      공지 제목 텍스트를 담은 요소를 선택하십시오. 근거가 없는 값을
+      만들어내지는 마십시오.
     - 임의 코드, 스크립트, 네트워크 요청 또는 존재하지 않는 selector/path를 만들지 않습니다.
 
     필드 discriminator 규칙:
