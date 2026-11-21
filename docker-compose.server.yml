@@ -1,0 +1,18 @@
+# 운영 서버 전용 설정입니다.
+# 서버 .env에 아래 한 줄을 두면 docker compose 명령마다 -f를 붙이지 않아도 이 파일이 함께 적용되고,
+# 로컬용 docker-compose.override.yml은 읽지 않습니다.
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.server.yml
+#
+# 리버스 프록시(nginx, certbot)는 이 저장소 밖에서 독립적으로 운영합니다.
+# 프록시는 외부 네트워크 edge에서 컨테이너 이름 noticestore-api, 포트 8000으로 api를 찾아옵니다.
+# edge 네트워크는 프록시 쪽에서 만듭니다. 없으면 이 파일로 올릴 때 compose가 실패합니다.
+services:
+  api:
+    networks:
+      # db, worker와 통신하는 기본 네트워크는 그대로 유지합니다.
+      - default
+      - edge
+
+networks:
+  edge:
+    external: true
