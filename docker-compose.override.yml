@@ -1,0 +1,8 @@
+# 로컬 개발 전용 설정입니다.
+# docker compose는 이 파일을 docker-compose.yml과 함께 자동으로 읽습니다.
+# 서버는 .env의 COMPOSE_FILE로 읽을 파일을 직접 지정하므로 이 파일이 적용되지 않습니다.
+services:
+  api:
+    # 이 PC에서만 접속할 수 있게 루프백 주소에만 엽니다.
+    ports:
+      - "127.0.0.1:8000:8000"
