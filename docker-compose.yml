@@ -2,10 +2,11 @@ services:
   # 1. 통합 백엔드 API 서버
   api:
     build: ./backend
+    # 서버의 독립 리버스 프록시가 이 이름과 8000번 포트로 찾아옵니다. 바꾸면 프록시 설정도 함께 바꿔야 합니다.
     container_name: noticestore-api
-    # ports:
-      # - "127.0.0.1:8000:8000" # 외부 직접 접근 차단, 로컬호스트(Nginx 등)에서만 접근 허용
-      # ports: 설정을 완전히 삭제합니다. 도커 내부에서만 통신하도록 격리합니다.
+    # 기본 파일에서는 포트를 열지 않습니다.
+    # - 로컬: docker-compose.override.yml이 127.0.0.1:8000을 엽니다.
+    # - 서버: docker-compose.server.yml이 외부 네트워크 edge에 연결합니다.
     env_file:
       - .env
     volumes:
@@ -59,34 +60,5 @@ services:
       - postgres_data:/var/lib/postgresql/data
       - ./backend/database/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
 
-
-  # 4. 리버스 프록시
-  nginx:
-    image: nginx:latest
-    container_name: noticestore-nginx
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      # 파일 하나가 아니라 디렉터리를 마운트합니다. 파일 단위 마운트는 편집기·git이 파일을
-      # 새로 만들어 교체하면 컨테이너가 예전 파일을 계속 보게 되어, reload 시 옛 설정이 적용됩니다.
-      - ./nginx/conf.d:/etc/nginx/conf.d:ro
-      - certbot-etc:/etc/letsencrypt
-      - certbot-www:/var/www/certbot
-    depends_on:
-      - api
-    environment:
-      - TZ=Asia/Seoul
-
-  certbot:
-    image: certbot/certbot
-    container_name: noticestore-certbot
-    volumes:
-      - certbot-etc:/etc/letsencrypt
-      - certbot-www:/var/www/certbot
-    entrypoint: "/bin/sh -c 'trap exit TERM; while :; do certbot renew --webroot -w /var/www/certbot; sleep 12h & wait $${!}; done;'"
-
 volumes:
   postgres_data:
-  certbot-etc:
-  certbot-www:
