@@ -83,7 +83,7 @@
   <tr>
     <td width="25%" align="center" valign="middle"><a href="./스크린샷/즐겨찾기탭.jpg"><img src="./스크린샷/즐겨찾기탭.jpg" alt="공지와 폴더를 관리하는 즐겨찾기 탭" width="170" /></a></td>
     <td width="75%" valign="middle">
-      <blockquote><strong>즐겨찾기와 계층형 폴더</strong><br />중요한 공지를 폴더에 저장하고 폴더 순서를 관리합니다<br><br></blockquote>
+      <blockquote><strong>즐겨찾기와 계층형 폴더</strong><br />중요한 공지를 폴더에 저장하고 폴더 순서를 관리합니다                  <br><br></blockquote>
       <blockquote><strong>키워드 기반 분류</strong><br />폴더별 관심 키워드를 등록해 필요한 공지를 빠르게 모읍니다</blockquote>
     </td>
   </tr>
