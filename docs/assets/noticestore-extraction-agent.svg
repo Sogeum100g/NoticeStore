@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 590" width="960" height="590" role="img" aria-label="공지저장소 AI 추출 에이전트 흐름" font-family="'Malgun Gothic','Apple SD Gothic Neo','Noto Sans KR',sans-serif">
+<title>공지저장소 AI 추출 에이전트 흐름</title>
+<rect width="960" height="590" fill="#ffffff"/>
+<rect x="20" y="20" width="920" height="112" rx="8" fill="#ffffff" stroke="#9a9a9a" stroke-width="1.2" stroke-dasharray="4 3"/>
+<text x="36" y="44" font-size="15" font-weight="700" fill="#222222">원본 탐색 계층</text>
+<rect x="36.0" y="54" width="213.0" height="62" rx="4" fill="#ffffff" stroke="#c4c4c4" stroke-width="1"/>
+<text x="142.5" y="81" text-anchor="middle" font-size="15" fill="#222222">URL 안전성 검사</text>
+<text x="142.5" y="101" text-anchor="middle" font-size="12" fill="#6b6b6b">내부망 차단, 리다이렉트 재검사</text>
+<rect x="261.0" y="54" width="213.0" height="62" rx="4" fill="#ffffff" stroke="#c4c4c4" stroke-width="1"/>
+<text x="367.5" y="81" text-anchor="middle" font-size="15" fill="#222222">후보 수집</text>
+<text x="367.5" y="101" text-anchor="middle" font-size="12" fill="#6b6b6b">문서, XHR, Fetch 응답 관찰</text>
+<rect x="486.0" y="54" width="213.0" height="62" rx="4" fill="#ffffff" stroke="#c4c4c4" stroke-width="1"/>
+<text x="592.5" y="81" text-anchor="middle" font-size="15" fill="#222222">후보 점수화</text>
+<text x="592.5" y="101" text-anchor="middle" font-size="12" fill="#6b6b6b">HTML, JSON, JSONP</text>
+<rect x="711.0" y="54" width="213.0" height="62" rx="4" fill="#ececec" stroke="#c4c4c4" stroke-width="1"/>
+<text x="817.5" y="81" text-anchor="middle" font-size="15" fill="#222222">API Selector</text>
+<text x="817.5" y="101" text-anchor="middle" font-size="12" fill="#6b6b6b">후보가 모호할 때만</text>
+<line x1="480.0" y1="139" x2="480.0" y2="159" stroke="#555555" stroke-width="1.4"/>
+<path d="M475.0,153 L480.0,159 L485.0,153" fill="none" stroke="#555555" stroke-width="1.4"/>
+<rect x="20" y="166" width="920" height="112" rx="8" fill="#ffffff" stroke="#9a9a9a" stroke-width="1.2" stroke-dasharray="4 3"/>
+<text x="36" y="190" font-size="15" font-weight="700" fill="#222222">규칙 생성 계층</text>
+<rect x="36.0" y="200" width="288.0" height="62" rx="4" fill="#ffffff" stroke="#c4c4c4" stroke-width="1"/>
+<text x="180.0" y="227" text-anchor="middle" font-size="15" fill="#222222">저장된 규칙 재사용</text>
+<text x="180.0" y="247" text-anchor="middle" font-size="12" fill="#6b6b6b">정상 반복 시 AI 호출 0회</text>
+<rect x="336.0" y="200" width="288.0" height="62" rx="4" fill="#ffffff" stroke="#c4c4c4" stroke-width="1"/>
+<text x="480.0" y="227" text-anchor="middle" font-size="15" fill="#222222">Rule-based 규칙</text>
+<text x="480.0" y="247" text-anchor="middle" font-size="12" fill="#6b6b6b">결정론적 추출 결과로 규칙 생성</text>
+<rect x="636.0" y="200" width="288.0" height="62" rx="4" fill="#ececec" stroke="#c4c4c4" stroke-width="1"/>
+<text x="780.0" y="227" text-anchor="middle" font-size="15" fill="#222222">Rule Extractor</text>
+<text x="780.0" y="247" text-anchor="middle" font-size="12" fill="#6b6b6b">규칙이 없거나 거절될 때 제안</text>
+<line x1="480.0" y1="285" x2="480.0" y2="305" stroke="#555555" stroke-width="1.4"/>
+<path d="M475.0,299 L480.0,305 L485.0,299" fill="none" stroke="#555555" stroke-width="1.4"/>
+<rect x="20" y="312" width="920" height="112" rx="8" fill="#ffffff" stroke="#9a9a9a" stroke-width="1.2" stroke-dasharray="4 3"/>
+<text x="36" y="336" font-size="15" font-weight="700" fill="#222222">검증 계층</text>
+<rect x="36.0" y="346" width="288.0" height="62" rx="4" fill="#ffffff" stroke="#c4c4c4" stroke-width="1"/>
+<text x="180.0" y="373" text-anchor="middle" font-size="15" fill="#222222">결정론적 실행</text>
+<text x="180.0" y="393" text-anchor="middle" font-size="12" fill="#6b6b6b">서버가 규칙 실행</text>
+<rect x="336.0" y="346" width="288.0" height="62" rx="4" fill="#ffffff" stroke="#c4c4c4" stroke-width="1"/>
+<text x="480.0" y="373" text-anchor="middle" font-size="15" fill="#222222">hard gate</text>
+<text x="480.0" y="393" text-anchor="middle" font-size="12" fill="#6b6b6b">필수 필드, URL, 중복, 추출 범위</text>
+<rect x="636.0" y="346" width="288.0" height="62" rx="4" fill="#ececec" stroke="#c4c4c4" stroke-width="1"/>
+<text x="780.0" y="373" text-anchor="middle" font-size="15" fill="#222222">Result Evaluator</text>
+<text x="780.0" y="393" text-anchor="middle" font-size="12" fill="#6b6b6b">신규 규칙 결과 평가</text>
+<line x1="480.0" y1="431" x2="480.0" y2="451" stroke="#555555" stroke-width="1.4"/>
+<path d="M475.0,445 L480.0,451 L485.0,445" fill="none" stroke="#555555" stroke-width="1.4"/>
+<rect x="20" y="458" width="920" height="112" rx="8" fill="#ffffff" stroke="#9a9a9a" stroke-width="1.2" stroke-dasharray="4 3"/>
+<text x="36" y="482" font-size="15" font-weight="700" fill="#222222">저장 계층 (fail-closed)</text>
+<rect x="36.0" y="492" width="288.0" height="62" rx="4" fill="#ffffff" stroke="#c4c4c4" stroke-width="1"/>
+<text x="180.0" y="519" text-anchor="middle" font-size="15" fill="#222222">원자적 등록</text>
+<text x="180.0" y="539" text-anchor="middle" font-size="12" fill="#6b6b6b">규칙과 공지를 함께 저장</text>
+<rect x="336.0" y="492" width="288.0" height="62" rx="4" fill="#ffffff" stroke="#c4c4c4" stroke-width="1"/>
+<text x="480.0" y="519" text-anchor="middle" font-size="15" fill="#222222">실패 시 저장 안 함</text>
+<text x="480.0" y="539" text-anchor="middle" font-size="12" fill="#6b6b6b">원인 코드를 앱에 표시</text>
+<rect x="636.0" y="492" width="288.0" height="62" rx="4" fill="#ffffff" stroke="#c4c4c4" stroke-width="1"/>
+<text x="780.0" y="519" text-anchor="middle" font-size="15" fill="#222222">알림 outbox</text>
+<text x="780.0" y="539" text-anchor="middle" font-size="12" fill="#6b6b6b">첫 등록 시 과거 글은 제외</text>
+</svg>
