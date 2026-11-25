@@ -56,7 +56,7 @@
 
 ### 1. 게시판 주소로 구독
 
-<table>
+<table width="100%">
   <tr>
     <td width="25%" align="center" valign="middle"><a href="./스크린샷/사이트등록.jpg"><img src="./스크린샷/사이트등록.jpg" alt="게시판 주소와 별명을 입력하는 사이트 등록 화면" width="170" /></a></td>
     <td width="75%" valign="middle">
@@ -67,7 +67,7 @@
 
 ### 2. 여러 사이트의 공지를 피드 하나로
 
-<table>
+<table width="100%">
   <tr>
     <td width="25%" align="center" valign="middle"><a href="./스크린샷/구독탭.jpg"><img src="./스크린샷/구독탭.jpg" alt="여러 사이트의 공지를 모아 보는 구독 탭" width="170" /></a></td>
     <td width="75%" valign="middle">
@@ -79,11 +79,11 @@
 
 ### 3. 필요한 공지만 골라 보관
 
-<table>
+<table width="100%">
   <tr>
     <td width="25%" align="center" valign="middle"><a href="./스크린샷/즐겨찾기탭.jpg"><img src="./스크린샷/즐겨찾기탭.jpg" alt="공지와 폴더를 관리하는 즐겨찾기 탭" width="170" /></a></td>
     <td width="75%" valign="middle">
-      <blockquote><strong>즐겨찾기와 계층형 폴더</strong><br />중요한 공지를 폴더에 저장하고 폴더 순서를 관리합니다                  <br><br></blockquote>
+      <blockquote><strong>즐겨찾기와 계층형 폴더</strong><br />중요한 공지를 폴더에 저장하고 폴더 순서를 관리합니다<br><br></blockquote>
       <blockquote><strong>키워드 기반 분류</strong><br />폴더별 관심 키워드를 등록해 필요한 공지를 빠르게 모읍니다</blockquote>
     </td>
   </tr>
@@ -91,7 +91,7 @@
 
 ### 4. 새 소식 푸시 알림
 
-<table>
+<table width="100%">
   <tr>
     <td width="25%" align="center" valign="middle"><a href="./스크린샷/알림설정.jpg"><img src="./스크린샷/알림설정.jpg" alt="전체 알림과 구독별 알림 설정 화면" width="170" /></a></td>
     <td width="75%" valign="middle">
@@ -103,7 +103,7 @@
 
 ### 5. 문의와 운영 검토
 
-<table>
+<table width="100%">
   <tr>
     <td width="25%" align="center" valign="middle"><a href="./스크린샷/문의.jpg"><img src="./스크린샷/문의.jpg" alt="앱에서 문의를 남기는 화면" width="170" /></a></td>
     <td width="75%" valign="middle">
