@@ -65,7 +65,7 @@
   </tr>
 </table>
 
-### 2. 여러 사이트의 공지를 피드 하나로
+### 2. 여러 사이트의 공지를 피드로 묶음
 
 <table width="100%">
   <tr>
@@ -77,7 +77,7 @@
   </tr>
 </table>
 
-### 3. 필요한 공지만 골라 보관
+### 3. 필요한 것만 보관
 
 <table width="100%">
   <tr>
@@ -107,8 +107,8 @@
   <tr>
     <td width="25%" align="center" valign="middle"><a href="./스크린샷/문의.jpg"><img src="./스크린샷/문의.jpg" alt="앱에서 문의를 남기는 화면" width="170" /></a></td>
     <td width="75%" valign="middle">
-      <blockquote><strong>문의</strong><br />등록이 안 되는 사이트나 문의사항을 남길 수 있습니다<br><br></blockquote>
-      <blockquote><strong>디스코드 웹훅</strong><br />문의는 디스코드 웹훅으로 연결되어 운영자에게 전달됩니다.</blockquote>
+      <blockquote><strong>문의사항</strong><br />등록이 안 되는 사이트나 문의사항을 남길 수 있습니다.<br><br></blockquote>
+      <blockquote><strong>운영자 전달</strong><br />문의는 디스코드 웹훅으로 연결되어 운영자에게 전달됩니다.</blockquote>
     </td>
   </tr>
 </table>
