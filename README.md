@@ -60,7 +60,7 @@
   <tr>
     <td width="25%" align="center" valign="middle"><a href="./스크린샷/사이트등록.jpg"><img src="./스크린샷/사이트등록.jpg" alt="게시판 주소와 별명을 입력하는 사이트 등록 화면" width="170" /></a></td>
     <td width="75%" valign="middle">
-      <blockquote><strong>주소와 별명으로 등록</strong><br />관심 있는 공개 게시판의 URL과 별명을 입력하면 서버가 수집 가능 여부와 데이터 구조를 분석합니다</blockquote>
+      <blockquote><strong>주소와 이름으로 등록</strong><br />관심 있는 공개 게시판의 URL과 사이트 이름을 입력하면 서버가 수집 가능 여부와 데이터 구조를 분석합니다</blockquote>
     </td>
   </tr>
 </table>
@@ -72,7 +72,7 @@
     <td width="25%" align="center" valign="middle"><a href="./스크린샷/구독탭.jpg"><img src="./스크린샷/구독탭.jpg" alt="여러 사이트의 공지를 모아 보는 구독 탭" width="170" /></a></td>
     <td width="75%" valign="middle">
       <blockquote><strong>최신순 통합 피드</strong><br />여러 사이트에서 수집한 게시글을 최신순으로 모아 보고 원문으로 바로 이동합니다<br><br></blockquote>
-      <blockquote><strong>구독별 새 소식 표시</strong><br />마지막으로 확인한 시점을 기준으로 새 게시글이 있는 구독을 구분하고 구독마다 피드에 보일 범위를 정합니다</blockquote>
+      <blockquote><strong>구독 사이트의 새 소식 표시</strong><br />마지막으로 확인한 시점을 기준으로 새 게시글이 있는 구독을 구분하고 구독마다 피드에 보일 범위를 정합니다</blockquote>
     </td>
   </tr>
 </table>
