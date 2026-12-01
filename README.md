@@ -96,7 +96,7 @@
     <td width="25%" align="center" valign="middle"><a href="./스크린샷/알림설정.jpg"><img src="./스크린샷/알림설정.jpg" alt="전체 알림과 구독별 알림 설정 화면" width="170" /></a></td>
     <td width="75%" valign="middle">
       <blockquote><strong>전체 알림과 구독별 알림</strong><br />알림을 전체 또는 구독 단위로 켜고 끄며 새 공지가 수집되면 FCM 푸시로 받습니다<br><br></blockquote>
-      <blockquote><strong>과거 글로 알림이 쏟아지지 않게</strong><br />사이트를 처음 등록할 때 가져온 과거 글은 알림 대상에서 제외합니다</blockquote>
+      <blockquote><strong>불필요한 알림이 쌓이지 않도록</strong><br />사이트를 처음 등록할 때 가져온 과거 글은 알림 대상에서 제외합니다</blockquote>
     </td>
   </tr>
 </table>
@@ -107,8 +107,8 @@
   <tr>
     <td width="25%" align="center" valign="middle"><a href="./스크린샷/문의.jpg"><img src="./스크린샷/문의.jpg" alt="앱에서 문의를 남기는 화면" width="170" /></a></td>
     <td width="75%" valign="middle">
-      <blockquote><strong>앱에서 바로 문의</strong><br />등록이 안 되는 사이트나 불편한 점을 앱에서 남길 수 있습니다<br><br></blockquote>
-      <blockquote><strong>실패 문맥을 보고 응답</strong><br />운영자는 문의에 연결된 수집 실패 문맥과 실행 기록을 보고 응답하거나 결과를 검토합니다</blockquote>
+      <blockquote><strong>문의</strong><br />등록이 안 되는 사이트나 문의사항을 남길 수 있습니다<br><br></blockquote>
+      <blockquote><strong>디스코드 웹훅</strong><br />문의는 디스코드 웹훅으로 연결되어 운영자에게 전달됩니다.</blockquote>
     </td>
   </tr>
 </table>
