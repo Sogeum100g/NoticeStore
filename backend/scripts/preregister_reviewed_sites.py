@@ -10,9 +10,15 @@ schema hash(``rule_hash``)를 담는다. 사이트마다 운영 등록과 같은
 
 - API 후보 선택, Source View 선택, Rule Extractor: 호출하지 않는다. 규칙 기반
   경로로 끝나지 않는 사이트는 등록하지 않는다.
-- Result Evaluator: 이번 실행에서 만들어진 규칙이 데이터 파일의 ``rule_hash``와
-  같을 때만 통과시킨다. 판정 사유에는 ``MANUAL_REVIEW_MARKER``와 검토 정보를 남겨
-  AI가 승인한 규칙과 구분한다.
+- Result Evaluator: 이번 실행에서 만들어진 규칙이 데이터 파일의 ``rule_hash``나
+  ``alt_rule_hashes`` 중 하나와 같을 때만 통과시킨다. 판정 사유에는
+  ``MANUAL_REVIEW_MARKER``와 검토 정보를 남겨 AI가 승인한 규칙과 구분한다.
+
+``alt_rule_hashes``는 운영 DB 상태에 따라 규칙이 달라지는 사이트를 위한 값이다.
+예를 들어 디시인사이드 갤러리는 운영 DB에 이미 승인된 다른 갤러리 규칙이 있으면
+그 규칙을 템플릿으로 먼저 쓴다(``runner.py``의 ``select_dcinside_rule_templates``).
+이 경우 로컬에서 만든 규칙과 해시가 다르므로, 템플릿 규칙도 같은 표본으로 검토한
+뒤 여기에 넣는다.
 
 안전장치:
 - 시작할 때 AI API 키를 프로세스 환경에서 지운다. 놓친 호출이 있어도 과금 없이
@@ -36,6 +42,14 @@ schema hash(``rule_hash``)를 담는다. 사이트마다 운영 등록과 같은
 
 ``--out`` 파일에 이미 기록된 case_id는 다시 실행하지 않으므로 중단 후 같은
 명령으로 이어서 실행할 수 있다.
+
+중단된 실행이 남긴 사이트 정리(``--retry-unapproved``):
+    ... --apply --retry-unapproved --out /app/preregister_final.jsonl
+
+이미 DB에 있지만 검토한 규칙으로 승인되지 않았고 구독자도 없는 사이트를 지우고
+다시 등록한다. 강제 종료나 동시 실행으로 등록 도중 멈춘 사이트가 여기에 해당한다.
+검토 승인으로 등록된 사이트와 구독자가 있는 사이트는 건드리지 않는다. 다른
+등록 작업이 돌고 있는 동안에는 실행하지 않는다.
 """
 
 from __future__ import annotations
@@ -107,11 +121,23 @@ def load_entries(path: Path) -> List[Dict[str, Any]]:
             missing = [key for key in REQUIRED_KEYS if not entry.get(key)]
             if missing:
                 raise ValueError(f"{path}:{line_number} 필수 값 없음: {missing}")
+            alternatives = entry.get("alt_rule_hashes", [])
+            if not isinstance(alternatives, list) or not all(
+                isinstance(value, str) and len(value) == 64 for value in alternatives
+            ):
+                raise ValueError(
+                    f"{path}:{line_number} alt_rule_hashes는 64자 해시 목록이어야 합니다."
+                )
             if entry["case_id"] in seen:
                 raise ValueError(f"{path}:{line_number} case_id 중복: {entry['case_id']}")
             seen.add(entry["case_id"])
             entries.append(entry)
     return entries
+
+
+def accepted_rule_hashes(entry: Dict[str, Any]) -> set:
+    """Rule hashes a reviewer approved for this site."""
+    return {entry["rule_hash"], *entry.get("alt_rule_hashes", [])}
 
 
 def finished_case_ids(out_path: Optional[Path]) -> set:
@@ -132,11 +158,15 @@ class ReviewState:
         self.entry: Optional[Dict[str, Any]] = None
         self.events: List[str] = []
         self.rule_hashes: List[str] = []
+        # Rules that did not match the review, kept so a rejection on another
+        # machine can be compared field by field with the reviewed rule.
+        self.mismatched_rules: List[Dict[str, Any]] = []
 
     def reset(self, entry: Dict[str, Any]) -> None:
         self.entry = entry
         self.events = []
         self.rule_hashes = []
+        self.mismatched_rules = []
 
 
 def install_ai_call_guards(state: ReviewState) -> None:
@@ -164,8 +194,9 @@ def install_ai_call_guards(state: ReviewState) -> None:
         entry = state.entry or {}
         actual = rule_schema_hash(request.rule)
         state.rule_hashes.append(actual)
-        if actual != entry.get("rule_hash"):
+        if not entry or actual not in accepted_rule_hashes(entry):
             state.events.append("rule_hash_mismatch")
+            state.mismatched_rules.append(request.rule.model_dump(mode="json"))
             raise ReviewMismatchError(
                 "검토한 규칙과 이번 실행의 규칙이 다릅니다: "
                 f"expected={entry.get('rule_hash')} actual={actual}"
@@ -277,9 +308,20 @@ def approved_by_review(api: Optional[Dict[str, Any]], entry: Dict[str, Any]) -> 
     evaluation = (config.get("activation") or {}).get("evaluation") or {}
     return bool(
         rule is not None
-        and rule_schema_hash(rule) == entry["rule_hash"]
+        and rule_schema_hash(rule) in accepted_rule_hashes(entry)
         and MANUAL_REVIEW_MARKER in str(evaluation.get("reason") or "")
     )
+
+
+def existing_site_action(*, approved: bool, retry_unapproved: bool) -> str:
+    """What to do with a site row that already exists for a reviewed entry.
+
+    ``keep``: leave it alone. ``retry``: delete it if nobody subscribes, then
+    register it again.
+    """
+    if approved or not retry_unapproved:
+        return "keep"
+    return "retry"
 
 
 async def register_one(
@@ -287,6 +329,7 @@ async def register_one(
     *,
     state: ReviewState,
     timeout_seconds: int,
+    retry_unapproved: bool = False,
 ) -> Dict[str, Any]:
     from dataController.scraper.pipeline.runner import run_full_scrape
     from dataController.security.url_safety import UnsafeUrlError, validate_public_url
@@ -324,7 +367,21 @@ async def register_one(
     existing_site_id = select_site_id(canonical_url)
     if existing_site_id:
         result["site_id"] = existing_site_id
-        return finish("already_registered", "이미 DB에 있는 사이트는 건드리지 않습니다.")
+        approved = approved_by_review(select_api_by_site_id(existing_site_id), entry)
+        action = existing_site_action(
+            approved=approved,
+            retry_unapproved=retry_unapproved,
+        )
+        if action == "keep":
+            return finish(
+                "already_registered",
+                "검토 승인 규칙으로 이미 등록됨" if approved
+                else "검토 승인 없이 이미 있음 (--retry-unapproved로 다시 등록 가능)",
+            )
+        if not delete_site_if_unsubscribed(existing_site_id):
+            return finish("already_registered", "구독자가 있어 건드리지 않습니다.")
+        result["replaced_site_id"] = existing_site_id
+        result["site_id"] = None
 
     site_id = insert_site(
         canonical_url,
@@ -364,6 +421,8 @@ async def register_one(
         or "not_approved"
     )
     result["rule_hashes_seen"] = list(state.rule_hashes)
+    if state.mismatched_rules:
+        result["mismatched_rules"] = list(state.mismatched_rules)
     deleted = delete_site_if_unsubscribed(site_id)
     return finish("not_registered", f"{reason} (site_deleted={deleted})")
 
@@ -396,6 +455,7 @@ async def apply_entries(
     *,
     out_path: Optional[Path],
     timeout_seconds: int,
+    retry_unapproved: bool = False,
 ) -> int:
     state = ReviewState()
     install_ai_call_guards(state)
@@ -408,6 +468,7 @@ async def apply_entries(
             entry,
             state=state,
             timeout_seconds=timeout_seconds,
+            retry_unapproved=retry_unapproved,
         )
         counts[result["status"]] = counts.get(result["status"], 0) + 1
         print(
@@ -432,6 +493,11 @@ def main() -> int:
     parser.add_argument("--limit", type=int, default=0)
     parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT_SECONDS)
     parser.add_argument("--verbose", action="store_true", help="파이프라인 로그를 출력한다.")
+    parser.add_argument(
+        "--retry-unapproved",
+        action="store_true",
+        help="검토 승인 없이 남아 있고 구독자가 없는 기존 사이트를 지우고 다시 등록한다.",
+    )
     args = parser.parse_args()
 
     logging.basicConfig(
@@ -449,7 +515,12 @@ def main() -> int:
     if not args.apply:
         return check_entries(entries)
     return asyncio.run(
-        apply_entries(entries, out_path=args.out, timeout_seconds=args.timeout)
+        apply_entries(
+            entries,
+            out_path=args.out,
+            timeout_seconds=args.timeout,
+            retry_unapproved=args.retry_unapproved,
+        )
     )
 
 
