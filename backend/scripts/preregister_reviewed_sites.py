@@ -42,6 +42,14 @@ schema hash(``rule_hash``)를 담는다. 사이트마다 운영 등록과 같은
 
 ``--out`` 파일에 이미 기록된 case_id는 다시 실행하지 않으므로 중단 후 같은
 명령으로 이어서 실행할 수 있다.
+
+중단된 실행이 남긴 사이트 정리(``--retry-unapproved``):
+    ... --apply --retry-unapproved --out /app/preregister_final.jsonl
+
+이미 DB에 있지만 검토한 규칙으로 승인되지 않았고 구독자도 없는 사이트를 지우고
+다시 등록한다. 강제 종료나 동시 실행으로 등록 도중 멈춘 사이트가 여기에 해당한다.
+검토 승인으로 등록된 사이트와 구독자가 있는 사이트는 건드리지 않는다. 다른
+등록 작업이 돌고 있는 동안에는 실행하지 않는다.
 """
 
 from __future__ import annotations
@@ -305,11 +313,23 @@ def approved_by_review(api: Optional[Dict[str, Any]], entry: Dict[str, Any]) -> 
     )
 
 
+def existing_site_action(*, approved: bool, retry_unapproved: bool) -> str:
+    """What to do with a site row that already exists for a reviewed entry.
+
+    ``keep``: leave it alone. ``retry``: delete it if nobody subscribes, then
+    register it again.
+    """
+    if approved or not retry_unapproved:
+        return "keep"
+    return "retry"
+
+
 async def register_one(
     entry: Dict[str, Any],
     *,
     state: ReviewState,
     timeout_seconds: int,
+    retry_unapproved: bool = False,
 ) -> Dict[str, Any]:
     from dataController.scraper.pipeline.runner import run_full_scrape
     from dataController.security.url_safety import UnsafeUrlError, validate_public_url
@@ -347,7 +367,21 @@ async def register_one(
     existing_site_id = select_site_id(canonical_url)
     if existing_site_id:
         result["site_id"] = existing_site_id
-        return finish("already_registered", "이미 DB에 있는 사이트는 건드리지 않습니다.")
+        approved = approved_by_review(select_api_by_site_id(existing_site_id), entry)
+        action = existing_site_action(
+            approved=approved,
+            retry_unapproved=retry_unapproved,
+        )
+        if action == "keep":
+            return finish(
+                "already_registered",
+                "검토 승인 규칙으로 이미 등록됨" if approved
+                else "검토 승인 없이 이미 있음 (--retry-unapproved로 다시 등록 가능)",
+            )
+        if not delete_site_if_unsubscribed(existing_site_id):
+            return finish("already_registered", "구독자가 있어 건드리지 않습니다.")
+        result["replaced_site_id"] = existing_site_id
+        result["site_id"] = None
 
     site_id = insert_site(
         canonical_url,
@@ -421,6 +455,7 @@ async def apply_entries(
     *,
     out_path: Optional[Path],
     timeout_seconds: int,
+    retry_unapproved: bool = False,
 ) -> int:
     state = ReviewState()
     install_ai_call_guards(state)
@@ -433,6 +468,7 @@ async def apply_entries(
             entry,
             state=state,
             timeout_seconds=timeout_seconds,
+            retry_unapproved=retry_unapproved,
         )
         counts[result["status"]] = counts.get(result["status"], 0) + 1
         print(
@@ -457,6 +493,11 @@ def main() -> int:
     parser.add_argument("--limit", type=int, default=0)
     parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT_SECONDS)
     parser.add_argument("--verbose", action="store_true", help="파이프라인 로그를 출력한다.")
+    parser.add_argument(
+        "--retry-unapproved",
+        action="store_true",
+        help="검토 승인 없이 남아 있고 구독자가 없는 기존 사이트를 지우고 다시 등록한다.",
+    )
     args = parser.parse_args()
 
     logging.basicConfig(
@@ -474,7 +515,12 @@ def main() -> int:
     if not args.apply:
         return check_entries(entries)
     return asyncio.run(
-        apply_entries(entries, out_path=args.out, timeout_seconds=args.timeout)
+        apply_entries(
+            entries,
+            out_path=args.out,
+            timeout_seconds=args.timeout,
+            retry_unapproved=args.retry_unapproved,
+        )
     )
 
 
