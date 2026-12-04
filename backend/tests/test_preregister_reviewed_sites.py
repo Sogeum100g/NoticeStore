@@ -68,6 +68,11 @@ class LoadEntriesTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             preregister.load_entries(path)
 
+    def test_rejects_malformed_alt_rule_hashes(self):
+        path = self._write([{**entry("a" * 64), "alt_rule_hashes": "b" * 64}])
+        with self.assertRaises(ValueError):
+            preregister.load_entries(path)
+
     def test_bundled_data_file_is_valid(self):
         entries = preregister.load_entries(DATA_FILE)
         self.assertGreater(len(entries), 0)
@@ -103,6 +108,33 @@ class ApprovedByReviewTests(unittest.TestCase):
         self.assertFalse(preregister.approved_by_review(reviewed_api, entry("0" * 64)))
         self.assertFalse(preregister.approved_by_review(None, entry("0" * 64)))
 
+    def test_alternative_reviewed_rule_is_approved(self):
+        api = {"extractor_config": self._config(
+            f"[{preregister.MANUAL_REVIEW_MARKER}] 검토 승인"
+        )}
+        alt_entry = {**entry("0" * 64), "alt_rule_hashes": [rule_schema_hash(html_rule())]}
+        self.assertTrue(preregister.approved_by_review(api, alt_entry))
+
+
+class ExistingSiteActionTests(unittest.TestCase):
+    def test_reviewed_site_is_always_kept(self):
+        self.assertEqual(
+            preregister.existing_site_action(approved=True, retry_unapproved=True),
+            "keep",
+        )
+
+    def test_unapproved_site_is_kept_without_retry_flag(self):
+        self.assertEqual(
+            preregister.existing_site_action(approved=False, retry_unapproved=False),
+            "keep",
+        )
+
+    def test_unapproved_site_is_retried_with_flag(self):
+        self.assertEqual(
+            preregister.existing_site_action(approved=False, retry_unapproved=True),
+            "retry",
+        )
+
 
 class AICallGuardTests(unittest.TestCase):
     def setUp(self):
@@ -137,6 +169,16 @@ class AICallGuardTests(unittest.TestCase):
         with self.assertRaises(preregister.ReviewMismatchError):
             asyncio.run(orchestrator.evaluate_extraction_result(self._request()))
         self.assertIn("rule_hash_mismatch", self.state.events)
+        self.assertEqual(
+            self.state.mismatched_rules,
+            [html_rule().model_dump(mode="json")],
+        )
+
+    def test_alternative_reviewed_rule_passes(self):
+        self.state.reset({**entry("0" * 64), "alt_rule_hashes": [rule_schema_hash(html_rule())]})
+        response = asyncio.run(orchestrator.evaluate_extraction_result(self._request()))
+        self.assertEqual(response.value.decision, "pass")
+        self.assertEqual(self.state.events, ["manual_review_passed"])
 
     def test_other_ai_call_points_never_call_a_provider(self):
         self.state.reset(entry("0" * 64))
