@@ -89,3 +89,24 @@
 {"case_id": "RES-018", "url": "https://www.kast.or.kr/kr/notice/notice.php", "reason": "개인정보처리방침 링크가 섞임(추출 비율 6.0)", "reviewed_at": "2026-11-20"}
 {"case_id": "RES-032", "url": "https://www.kiep.go.kr/", "reason": "일부만 추출(3건, 비율 0.03)", "reviewed_at": "2026-11-20"}
 {"case_id": "SPORT-023", "url": "https://www.bluewings.kr/", "reason": "경기 일정 등 혼합 위젯(4건)", "reviewed_at": "2026-11-20"}
+{"case_id": "CULT-001", "url": "https://www.kbssymphony.org/ko/info/notice.php", "reason": "운영 등록 뒤 재점검: 고정 공지 줄만 가져오는 규칙(tr.notice)이라 일반 글을 놓침", "reviewed_at": "2026-12-04"}
+{"case_id": "CULT-020", "url": "https://www.bscc.or.kr/05_community/?mcode=0405010000", "reason": "운영 등록 뒤 재점검: 고정 공지 줄만 가져오는 규칙(tr.notice)이라 일반 글을 놓침", "reviewed_at": "2026-12-04"}
+{"case_id": "DEPT-021", "url": "https://cs.kookmin.ac.kr/news/notice/", "reason": "운영 등록 뒤 재점검: 고정 공지 묶음만 가져오는 규칙(ul.notice-bg:not(.normal-bg))이라 일반 글을 놓침", "reviewed_at": "2026-12-04"}
+{"case_id": "DEPT-031", "url": "https://me.snu.ac.kr/%ea%b3%b5%ed%86%b5-%ea%b3%b5%ec%a7%80%ec%82%ac%ed%95%ad/", "reason": "운영 등록 뒤 재점검: 고정 공지 줄만 가져오는 규칙(li.kboard-list-notice.notice)이라 일반 글을 놓침", "reviewed_at": "2026-12-04"}
+{"case_id": "DEPT-042", "url": "https://cse.ssu.ac.kr/bbs/board.php?bo_table=notice", "reason": "재검토: 페이지가 바뀐 뒤 격줄만 가져오는 규칙(tr.even)이 만들어짐, 처음 승인한 규칙도 같은 모양일 수 있어 제외", "reviewed_at": "2026-12-04"}
+{"case_id": "FIN-017", "url": "http://www.hanjin.com/kor/CMS/Board/Board.do?mCode=MN043", "reason": "운영 등록 뒤 재점검: 고정 공지 줄만 가져오는 규칙(tr.child_1.isnotice)이라 일반 글을 놓침", "reviewed_at": "2026-12-04"}
+{"case_id": "RES-029", "url": "https://www.aks.ac.kr/cop/bbs/selectBoardList.do?bbsId=BBSMSTR_000000000082&listAll=1&menuNo=4010110000&lang=kor", "reason": "운영 등록 뒤 재점검: 고정 공지 줄만 가져오는 규칙(tr.notice)이라 일반 글을 놓침", "reviewed_at": "2026-12-04"}
+{"case_id": "UNI-006", "url": "https://www.mtu.ac.kr/mtu/board/list.do?mId=156", "reason": "운영 등록 뒤 재점검: 고정 공지 줄만 가져오는 규칙(tr.notice)이라 일반 글을 놓침", "reviewed_at": "2026-12-04"}
+{"case_id": "UNI-017", "url": "http://research.kookmin.ac.kr/information/notice/", "reason": "운영 등록 뒤 재점검: 고정 공지 줄만 가져오는 규칙(tr.notice)이라 일반 글을 놓침", "reviewed_at": "2026-12-04"}
+{"case_id": "UNI-018", "url": "https://www.kumoh.ac.kr/ko/sub06_01_01_01.do", "reason": "운영 등록 뒤 재점검: 고정 공지 줄만 가져오는 규칙(tr.notice)이라 일반 글을 놓침", "reviewed_at": "2026-12-04"}
+{"case_id": "UNI-035", "url": "https://www.bu.ac.kr/web/3442/subview.do", "reason": "재검토: 페이지가 바뀐 뒤 고정 공지 줄만 가져오는 규칙(tr.headline)이 만들어짐, 처음 승인한 규칙도 같은 모양일 수 있어 제외", "reviewed_at": "2026-12-04"}
+{"case_id": "UNI-043", "url": "https://www.sungshin.ac.kr/main_kor/11107/subview.do", "reason": "운영 등록 뒤 재점검: 고정 공지 줄만 가져오는 규칙(tr.headline)이라 일반 글을 놓침", "reviewed_at": "2026-12-04"}
+{"case_id": "CULT-042", "url": "https://www.arte.or.kr/", "reason": "운영 등록 뒤 재점검: 첫 화면 목록에서 공모결과 항목만 가져오는 규칙(pro_business_result)이라 사업공모와 입찰공고를 놓침", "reviewed_at": "2026-12-04"}
+{"case_id": "DEPT-009", "url": "https://cse.kangwon.ac.kr/cse/community/undergraduate-notice.do", "reason": "운영 등록 뒤 재점검: 고정 공지 줄만 가져오는 규칙(tr.b-top-box)이라 일반 글을 놓침", "reviewed_at": "2026-12-04"}
+{"case_id": "DEPT-028", "url": "https://econ.snu.ac.kr/announcement/notice", "reason": "운영 등록 뒤 재점검: 고정 공지 줄만 가져오는 규칙(tr.noti)이라 일반 글을 놓침", "reviewed_at": "2026-12-04"}
+{"case_id": "DEPT-033", "url": "https://physics.snu.ac.kr/boards/notice", "reason": "운영 등록 뒤 재점검: 고정 공지 줄만 가져오는 규칙(tr.noti)이라 일반 글을 놓침", "reviewed_at": "2026-12-04"}
+{"case_id": "DEPT-047", "url": "https://cs.yonsei.ac.kr/csai/board/facultyBoard.do", "reason": "운영 등록 뒤 재점검: 고정 공지 줄만 가져오는 규칙(tr.c-board-top-wrap)이라 일반 글을 놓침", "reviewed_at": "2026-12-04"}
+{"case_id": "UNI-022", "url": "https://www.dhu.ac.kr/pages/sub.htm?nav_code=dhu1574335874", "reason": "운영 등록 뒤 재점검: 고정 공지 줄만 가져오는 규칙(tr.tr-notice)이라 일반 글을 놓침", "reviewed_at": "2026-12-04"}
+{"case_id": "DEPT-032", "url": "https://gsds.snu.ac.kr/news/announcement/", "reason": "운영 등록 뒤 재점검: 선택자(div.col-lg-12)가 너무 넓어 학과소식 같은 메뉴 묶음이 공지로 들어감", "reviewed_at": "2026-12-04"}
+{"case_id": "NEWS-040", "url": "https://news.unn.net/news/articleList.html?view_type=sm", "reason": "운영 등록 뒤 재점검: 목록 마크업이 바뀌어 규칙(li.clearfix)이 아무것도 고르지 못함", "reviewed_at": "2026-12-04"}
+{"case_id": "RES-013", "url": "https://hcikorea.org/board/maininfo", "reason": "운영 등록 뒤 재점검: 일반 글 표는 자바스크립트로 채워져 고정 공지 3개(2018~2024년)만 가져오는 규칙", "reviewed_at": "2026-12-04"}
